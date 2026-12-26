@@ -805,6 +805,22 @@ class ModelTests(unittest.TestCase):
             self.assertGreater(np.einsum("ij,ij->i", a, np.cross(b, c)).sum(),
                                0)
 
+    def test_only_real_corners_of_a_shape_are_lit(self):
+        import numpy as np
+        from cockpit.solid import edges
+        # Two triangles of a flat square, and one standing up on its side.
+        a, b, c, d, top = ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+                           (.5, 0, 1))
+        points = np.array([a, b, c, a, c, d, b, a, top], float)
+        out = edges(points, np.zeros(9, int)).reshape(3, 3, 3)
+        unlit = (out == 1).all(axis=1)          # triangle, edge
+        self.assertEqual(unlit.tolist(), [[False, True, False],
+                                          [False, False, True],
+                                          [False, False, False]])
+        other = edges(points, np.repeat([0, 1, 0], 3)).reshape(3, 3, 3)
+        self.assertFalse((other == 1).all(axis=1).any())    # two materials
+        self.assertEqual(len(edges(np.zeros((0, 3)), np.zeros(0, int))), 0)
+
     def test_an_outline_with_an_inward_corner_is_filled_once(self):
         from cockpit.smooth import _ears
         shape = [(0, 0, 0), (4, 0, 0), (4, 1, 0), (1, 1, 0), (1, 4, 0),

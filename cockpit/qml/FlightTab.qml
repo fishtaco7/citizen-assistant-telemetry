@@ -52,7 +52,6 @@ RowLayout {
                 }
             }
         }
-        ContractPanel { objectName: "flightContracts"; compact: true; visible: Bridge.contracts.length > 0; Layout.fillWidth: true; Layout.preferredHeight: 218; Layout.maximumHeight: 218 }
-        LimiterPanel { Layout.fillWidth: true; Layout.fillHeight: true }
+        ContractPanel { objectName: "flightContracts"; Layout.fillWidth: true; Layout.fillHeight: true }
     }
 }

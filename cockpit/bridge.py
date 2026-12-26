@@ -30,7 +30,6 @@ SHIELDS = {"front": "v_shield_raise_level_forward",
            "left": "v_shield_raise_level_left",
            "right": "v_shield_raise_level_right",
            "even": "v_shield_reset_level"}
-STEP_MS = 120                       # the game refuses commands sent faster
 DEMO_OUTPUT = 20                    # pips the demo ship can share out
 DEMO_ROCK = {"mass": 7400.0, "resistance": 41.0, "instability": 388.0}
 DEMO_PAID = dict(zip(gamelog.DEMO_CONTRACTS, (68_250, 45_000)))
@@ -101,7 +100,6 @@ class Bridge(QObject):
     restartWanted = Signal()
     fpsChanged = Signal()
     _done = Signal(str, str)
-    _stepped = Signal(str, str)
 
     def __init__(self, config: Config, address: str = "", passphrase: str = "",
                  keys: Keybinds | None = None, sender: KeySender | None = None,
@@ -157,7 +155,6 @@ class Bridge(QObject):
         self._switcher = rules.TabSwitcher()
         self._changes = rules.ChangeLog()
         self._done.connect(self._on_done)
-        self._stepped.connect(self._on_step)
         self._update = {"text": "", "ready": "", "busy": False}
         self._updater: _Updater | None = None
 
@@ -185,10 +182,6 @@ class Bridge(QObject):
         self._second.timeout.connect(self._count_frames)
         if not self.demo:
             self._second.start(1000)
-        self._steps: list[str] = []         # of the speed limiter, to send
-        self._stepper = QTimer(self)
-        self._stepper.setInterval(STEP_MS)
-        self._stepper.timeout.connect(self._send_step)
         self._slow = QTimer(self)
         self._slow.timeout.connect(self._reload_keys)
         self._slow.start(3000)
@@ -202,7 +195,6 @@ class Bridge(QObject):
         self._second.stop()
         self._notes.save()
         self._hauling.close()
-        self._stepper.stop()
         self.reader.stop()
         if self._game_log is not None:
             self._game_log.stop()
@@ -550,33 +542,6 @@ class Bridge(QObject):
                             False)
         else:
             self.client.trigger(action, self._done.emit)
-
-    @Slot(bool)
-    def stepLimiter(self, up: bool) -> None:
-        """One notch of the slider is one step of the speed limit."""
-        step = "v_ifcs_speed_limiter_" + ("up" if up else "down")
-        back = "v_ifcs_speed_limiter_" + ("down" if up else "up")
-        if step not in self._actions:
-            self.act(step)              # says why it cannot
-        elif self._steps and self._steps[-1] == back:
-            self._steps.pop()           # slid back before it was sent
-        else:
-            self._steps.append(step)
-            if not self._stepper.isActive():
-                self._send_step()
-                self._stepper.start()
-
-    def _send_step(self) -> None:
-        if not self._steps or self._status != "live":
-            self._steps.clear()
-            self._stepper.stop()
-            return
-        self.client.trigger(self._steps.pop(0), self._stepped.emit)
-
-    def _on_step(self, _action: str, result: str) -> None:
-        if result != "ok":
-            self._steps.clear()
-            self.toast.emit(result, False)
 
     @Slot(str, bool)
     def pressKey(self, action: str, hold: bool = False) -> None:

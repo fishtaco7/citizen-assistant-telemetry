@@ -1,11 +1,10 @@
-"""The ship and the figure as solid models for the graphics card.
+"""The ship and the figure as holograms for the graphics card.
 
-Every corner carries its paint in its colour, and what it is made of in the
-colour's fourth number; Solid.qml lights them.
+Every corner carries its colour, what it is made of in the colour's fourth
+number, and how far it is from an edge; Solid.qml makes them glow.
 """
 from __future__ import annotations
 
-import re
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
@@ -20,21 +19,15 @@ from .hulls import ACCENT, ENGINE, GLASS, HULL, builder_for, fine
 from .smooth import triangles
 
 PAINTED, METAL, CLEAR, GLOW, CLOTH, HURT = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0
-# Main paint and second colour for each maker, chosen for this app.
-PAINTS = ((r"origin", "#d9dee2", "#59636c"), (r"drake", "#6c6a61", "#b57a26"),
-          (r"misc", "#a7adb0", "#4d5c66"), (r"anvil", "#7f8a7c", "#454d48"),
-          (r"aegis", "#8b96a3", "#3d4854"), (r"argo", "#c9cbc8", "#c9772c"),
-          (r"rsi|roberts", "#b9c0c6", "#3f5f86"),
-          (r"crusader", "#c3cad0", "#4c6a78"), (r"gatac", "#93a59a", "#3d6a62"))
+LIGHT, DEEP = "#46c4e4", "#2f8fd0"      # what the holograms are made of
 # One worker builds the shapes, so a new gun never makes the screen stutter.
 _worker = ThreadPoolExecutor(1, "shapes")
+CREASE = 0.88                       # two faces closer than 28 degrees are one
 TIERS = {1: "#f0303c", 2: "#ff7a1a", 3: "#ffbe2a"}
 
 
 def _rgb(color: str) -> np.ndarray:
-    """The colour as light, which is what the shading works with."""
-    part = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)]) / 255
-    return part ** 2.2
+    return np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)]) / 255
 
 
 def _table(paint: dict) -> np.ndarray:
@@ -44,32 +37,67 @@ def _table(paint: dict) -> np.ndarray:
     return table
 
 
+def edges(points: np.ndarray, kind: np.ndarray) -> np.ndarray:
+    """For every corner how far it is from its triangle's three edges, 0 to 1.
+
+    The shader draws a line of light where that reaches 0. Edges inside a flat
+    or softly curved surface are given 1 all along, so they stay unseen.
+    """
+    count = len(points) // 3
+    if not count:
+        return np.zeros((0, 3), np.float32)
+    _, spot = np.unique(np.round(points, 4), axis=0, return_inverse=True)
+    spot = spot.reshape(count, 3)
+    corners = points.reshape(count, 3, 3)
+    normal = np.cross(corners[:, 1] - corners[:, 0],
+                      corners[:, 2] - corners[:, 0])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1), 1e-12)[:, None]
+    # The edge across from each corner.
+    ends = np.sort(np.stack((spot[:, [1, 2, 0]], spot[:, [2, 0, 1]]), 2), 2)
+    key = (ends[..., 0] * (spot.max() + 1) + ends[..., 1]).ravel()
+    owner = np.repeat(np.arange(count), 3)
+    order = np.argsort(key, kind="stable")
+    _, first, times = np.unique(key[order], return_index=True,
+                                return_counts=True)
+    sharp = np.ones(len(key), bool)
+    pair = first[times == 2]
+    one, two = order[pair], order[pair + 1]
+    soft = (np.einsum("ij,ij->i", normal[owner[one]], normal[owner[two]])
+            > CREASE) & (kind[::3][owner[one]] == kind[::3][owner[two]])
+    sharp[one[soft]] = sharp[two[soft]] = False
+    out = np.repeat(np.eye(3, dtype=np.float32)[None], count, axis=0)
+    # out[triangle, corner, edge]
+    out = np.where(sharp.reshape(count, 1, 3), out, 1.0)
+    return out.reshape(-1, 3)
+
+
+def _mesh(faces):
+    points, normals, kind = triangles(faces)
+    return points, normals, kind, edges(points, kind)
+
+
 @lru_cache(maxsize=8)
 def ship_mesh(name: str):
     with fine():
-        return triangles(builder_for(name)())
+        return _mesh(builder_for(name)())
 
 
 @lru_cache(maxsize=16)
 def body_mesh(look: str, hand: str, slung: str, hip: str):
     with fine():
-        return triangles(bodyview.parts(look, hand, slung, hip))
+        return _mesh(bodyview.parts(look, hand, slung, hip))
 
 
-def ship_paint(name: str) -> np.ndarray:
-    main, second = next(((a, b) for pattern, a, b in PAINTS
-                         if re.search(pattern, name.casefold())),
-                        ("#a4adb5", "#4a5660"))
-    return _table({HULL: (main, PAINTED), ACCENT: (second, METAL),
-                   GLASS: ("#0c2230", CLEAR), ENGINE: ("#8fdcff", GLOW)})
+SHIP_PAINT = {HULL: (LIGHT, PAINTED), ACCENT: (DEEP, METAL),
+              GLASS: (LIGHT, CLEAR), ENGINE: ("#8fe4ff", GLOW)}
 
 
 def body_paint(hurt: dict) -> np.ndarray:
-    paint = {GUN: ("#3a3f45", METAL), ACCENT: ("#30363d", METAL),
-             GLASS: ("#20180a", CLEAR), HULL: ("#8b949c", PAINTED)}
+    paint = {GUN: ("#bfeaf5", METAL), ACCENT: (DEEP, METAL),
+             GLASS: (LIGHT, CLEAR), HULL: (LIGHT, PAINTED)}
     for part in range(6):
-        paint[SUIT + part] = ("#2c3b45", CLOTH)
-        paint[PLATE + part] = ("#7f8b94", PAINTED)
+        paint[SUIT + part] = ("#3a9ad8", CLOTH)
+        paint[PLATE + part] = (LIGHT, PAINTED)
         if part in hurt:
             tone = (TIERS.get(hurt[part], TIERS[3]), HURT)
             paint[SUIT + part] = paint[PLATE + part] = tone
@@ -110,21 +138,23 @@ class _Solid(QQuick3DGeometry):
             self._show(mesh, table)
 
     def _show(self, mesh, table: np.ndarray) -> None:
-        points, normals, kind = mesh
-        rows = np.empty((len(points), 10), np.float32)
+        points, normals, kind, edge = mesh
+        rows = np.empty((len(points), 13), np.float32)
         # The parts have z up; the 3D engine has y up and -z ahead.
         for at, source in ((0, points * 100), (3, normals)):
             rows[:, at] = source[:, 0]
             rows[:, at + 1] = source[:, 2]
             rows[:, at + 2] = -source[:, 1]
-        rows[:, 6:] = table[kind]
+        rows[:, 6:10] = table[kind]
+        rows[:, 10:] = edge
         self.clear()
-        self.setStride(40)
+        self.setStride(52)
         self.setPrimitiveType(QQuick3DGeometry.PrimitiveType.Triangles)
         kinds = QQuick3DGeometry.Attribute
         for what, start in ((kinds.PositionSemantic, 0),
                             (kinds.NormalSemantic, 12),
-                            (kinds.ColorSemantic, 24)):
+                            (kinds.ColorSemantic, 24),
+                            (kinds.TangentSemantic, 40)):
             self.addAttribute(what, start, kinds.F32Type)
         low, high = rows[:, :3].min(axis=0), rows[:, :3].max(axis=0)
         self.setBounds(QVector3D(*map(float, low)),
@@ -146,7 +176,7 @@ class ShipSolid(_Solid):
         if name != self._name:
             self._name = name
             if name:
-                self._ask(ship_mesh, (name,), ship_paint(name))
+                self._ask(ship_mesh, (name,), _table(SHIP_PAINT))
             self.changed.emit()
 
     name = Property(str, _get, _set, notify=_Solid.changed)

@@ -39,6 +39,15 @@ def _upright(sections, material):
               for x, up, z in face], what) for face, what in faces]
 
 
+def _shell(sections, material, lip=.012):
+    """An armour plate: like ``_upright``, with its two ends bevelled."""
+    first, last = sections[0], sections[-1]
+    x, y, up, w, d = first
+    a, b, top, c, e = last
+    return _upright([(x, y, up - lip, w * .82, d * .82), *sections,
+                     (a, b, top + lip, c * .82, e * .82)], material)
+
+
 def _along(sections, material):
     """A part that points forward, through (x, y, z, radius)."""
     faces = _loft([(y, z, r, r) for _x, y, z, r in sections], material)
@@ -68,6 +77,9 @@ def _head(style: str, weight: int) -> list:
         return out + _upright([(0, .115, .785, .066, .035),
                                (0, .128, .86, .096, .045),
                                (0, .118, .925, .078, .04)], GLASS)
+    for side in (-1, 1):            # ear pieces
+        out += _shell([(side * .118, 0, .82, .022, .04),
+                       (side * .122, 0, .90, .022, .04)], ACCENT)
     # Heavy: a narrow visor over a strong jaw, and a ridge on top.
     out += _upright([(0, .115, .84, .098, .04), (0, .125, .87, .105, .045),
                      (0, .115, .905, .095, .04)], GLASS)
@@ -78,9 +90,11 @@ def _head(style: str, weight: int) -> list:
 
 
 def _torso(weight: int) -> list:
-    out = _upright([(0, 0, -.03, .145, .105), (0, 0, .10, .155, .11),
-                    (0, 0, .22, .138, .105), (0, .01, .44, .19, .13),
-                    (0, 0, .62, .21, .13), (0, 0, .71, .09, .08)],
+    out = _upright([(0, 0, -.09, .10, .085), (0, 0, -.02, .152, .108),
+                    (0, 0, .09, .150, .108), (0, 0, .22, .128, .096),
+                    (0, .01, .34, .158, .115), (0, .01, .48, .188, .128),
+                    (0, 0, .60, .195, .118), (0, 0, .665, .135, .092),
+                    (0, 0, .72, .070, .072)],
                    SUIT + TORSO)
     if not weight:                  # only the straps of the undersuit
         for x in (-.10, .10):
@@ -88,19 +102,28 @@ def _torso(weight: int) -> list:
                                                         .05)], ACCENT)
         return out
     plate, more = PLATE + TORSO, .014 * weight
-    out += _upright([(0, .09, .34, .10 + more, .05 + more),
-                     (0, .11, .48, .145 + more, .06 + more),
-                     (0, .09, .63, .11 + more, .045 + more)], plate)
-    out += _upright([(0, -.08, .34, .11 + more, .05), (0, -.09, .60, .15
-                                                       + more, .05)], plate)
+    for side in (-1, 1):            # the chest, in two halves
+        out += _shell([(side * .062, .085, .37, .045 + more / 2, .045 + more),
+                       (side * .080, .105, .47, .068 + more / 2, .052 + more),
+                       (side * .080, .095, .56, .070 + more / 2, .046 + more),
+                       (side * .070, .075, .62, .052 + more / 2, .035
+                        + more)], plate)
+    out += _shell([(0, .10, .40, .012, .058 + more),
+                   (0, .11, .58, .012, .050 + more)], ACCENT)
+    out += _shell([(0, -.08, .34, .11 + more, .05),
+                   (0, -.09, .48, .145 + more, .055),
+                   (0, -.08, .60, .14 + more, .05)], plate)
     if weight > 1:                  # belly plates and a belt
-        out += _upright([(0, .07, .14, .09 + more, .05), (0, .08, .30, .10
-                                                          + more, .05)], plate)
+        for row in range(3):
+            out += _shell([(0, .060, .145 + .068 * row, .082 + more
+                            + .006 * row, .050),
+                           (0, .064, .180 + .068 * row, .088 + more
+                            + .006 * row, .052)], plate, .008)
         out += _upright([(0, 0, .02, .165 + more / 2, .125),
                          (0, 0, .09, .165 + more / 2, .125)], ACCENT)
     if weight > 2:                  # a high collar and pouches
-        out += _upright([(0, -.01, .62, .17, .14), (0, -.01, .74, .15, .13)],
-                        plate)
+        out += _shell([(0, -.02, .645, .165, .125), (0, -.02, .70, .135,
+                                                     .118)], plate)
         for x in (-.13, 0, .13):
             out += _upright([(x, .14, .03, .04, .035), (x, .14, .12, .04,
                                                         .035)], ACCENT)
@@ -161,11 +184,17 @@ def _arm(side: int, weight: int, hand: str) -> list:
     if not weight:
         return out
     big = .075 + .016 * weight      # shoulder guards
-    out += _upright([(side * (.285 + .008 * weight), 0, .66 - big, big, big
-                      + .012),
-                     (side * (.28 + .008 * weight), 0, .66, big, big + .012),
-                     (side * .25, 0, .69 + .012 * weight, big * .6, big * .7)],
-                    plate)
+    out += _shell([(side * (.295 + .008 * weight), 0, .645 - big, big * .86,
+                    big + .004),
+                   (side * (.29 + .008 * weight), 0, .645 - big * .4, big,
+                    big + .012),
+                   (side * (.275 + .008 * weight), 0, .66, big * .92, big
+                    + .006),
+                   (side * .25, 0, .685 + .010 * weight, big * .58, big * .68)],
+                  plate)
+    if weight > 1:                  # a second plate below it
+        out += _shell([(side * .318, -.005, .47, .060, .066),
+                       (side * .308, 0, .53, .068, .076)], plate, .008)
     more = .008 + .006 * weight     # forearm guards, along the forearm
     a, b, c = (np.array(point) for point in line)
     first, last = a + (b - a) * .45, b + (c - b) * .45
@@ -184,28 +213,40 @@ def _arm(side: int, weight: int, hand: str) -> list:
 def _leg(side: int, weight: int) -> list:
     part = LEFT_LEG if side < 0 else RIGHT_LEG
     suit, plate = SUIT + part, PLATE + part
-    out = _upright([(side * .125, .01, -.46, .070, .075),
-                    (side * .11, 0, -.20, .092, .098),
-                    (side * .10, 0, .02, .09, .095)], suit)
-    out += _upright([(side * .135, -.01, -.88, .054, .058),
-                     (side * .13, -.02, -.66, .072, .080),
-                     (side * .125, .0, -.46, .064, .068)], suit)
-    out += _along([(side * .135, -.09, -.94, .062),
-                   (side * .137, .08, -.94, .065),
-                   (side * .14, .18, -.965, .04)], suit)
+    out = _upright([(side * .135, -.015, -.93, .046, .052),
+                    (side * .134, -.015, -.84, .046, .052),
+                    (side * .131, -.028, -.69, .064, .074),
+                    (side * .128, -.018, -.58, .060, .068),
+                    (side * .125, .0, -.48, .055, .062),
+                    (side * .122, .012, -.40, .062, .070),
+                    (side * .112, .012, -.22, .084, .094),
+                    (side * .098, .0, -.05, .088, .100),
+                    (side * .085, 0, .03, .070, .085)], suit)
+    # A boot: the shaft, the foot and a sole.
+    out += _shell([(side * .135, -.018, -.89, .058, .066),
+                   (side * .134, -.018, -.80, .058, .064)], ACCENT, .008)
+    out += _loft([(-.105, -.935, .040, .036), (-.05, -.925, .054, .050),
+                  (.06, -.935, .056, .042), (.15, -.955, .052, .026),
+                  (.185, -.962, .030, .016)], suit, side * .137, .6)
+    out += _loft([(-.11, -.985, .046, .014), (.06, -.985, .058, .014),
+                  (.17, -.985, .048, .012)], ACCENT, side * .137, .6)
     if not weight:
         return out
     more = .010 * weight
-    out += _upright([(side * .125, .05, -.51, .062 + more, .05),
-                     (side * .125, .065, -.44, .070 + more, .06),
-                     (side * .125, .05, -.37, .058 + more, .05)], ACCENT)
-    out += _upright([(side * .137, .0, -.84, .058 + more, .062 + more),
-                     (side * .132, -.01, -.66, .074 + more, .082 + more),
-                     (side * .127, .01, -.54, .062 + more, .068 + more)],
-                    plate)
-    out += _upright([(side * .125, .035, -.34, .070 + more, .065 + more),
-                     (side * .113, .03, -.08, .082 + more, .080 + more)],
-                    plate)
+    out += _shell([(side * .125, .045, -.505, .042 + more, .040),
+                   (side * .125, .056, -.455, .050 + more, .046),
+                   (side * .124, .045, -.405, .042 + more, .040)], ACCENT)
+    out += _shell([(side * .134, .016, -.80, .046 + more, .048 + more),
+                   (side * .132, .008, -.68, .056 + more, .064 + more),
+                   (side * .128, .014, -.565, .050 + more, .056 + more)],
+                  plate)
+    out += _shell([(side * .124, .034, -.34, .054 + more, .056 + more),
+                   (side * .120, .034, -.22, .070 + more, .070 + more),
+                   (side * .112, .028, -.10, .074 + more, .076 + more)],
+                  plate)
+    if weight > 1:                  # a ridge down the shin
+        out += _shell([(side * .134, .066 + more, -.79, .014, .016),
+                       (side * .129, .066 + more, -.58, .018, .020)], ACCENT)
     if weight > 2:                  # hip guards
         out += _upright([(side * .215, 0, -.20, .025, .085),
                          (side * .205, 0, .0, .03, .095)], plate)
@@ -218,7 +259,10 @@ def parts(look: str = "", hand: str = "", slung: str = "",
     style, head, torso, arms, legs, pack = (look or "visor 2 2 2 2 0").split()
     torso, arms, pack = int(torso), int(arms), int(pack)
     kind = hand.partition(":")[0]
-    out = _head(style, int(head)) + _torso(torso) + _pack(pack)
+    # A helmet is a little smaller than the shapes above.
+    out = [([(x * .88, y * .88, .70 + (z - .70) * .88) for x, y, z in face],
+            what) for face, what in _head(style, int(head))]
+    out += _torso(torso) + _pack(pack)
     for side in (-1, 1):
         out += _arm(side, arms, kind) + _leg(side, int(legs))
     if kind in LONG:

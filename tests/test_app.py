@@ -23,7 +23,7 @@ from cockpit.shipview import ShipView  # noqa: E402
 from cockpit.touch import CAPTURE_LOST, DOWN, UP, UPDATE  # noqa: E402
 from cockpit.simulator import PASSPHRASE, Simulator  # noqa: E402
 
-LIMITER = "v_ifcs_speed_limiter_"
+LIMITER = "v_ifcs_speed_limiter_toggle"
 app = QApplication.instance() or QApplication([])
 
 
@@ -142,13 +142,17 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: ores.property("contentY") > 50))
 
     def test_tap_sends_one_action_and_danger_needs_a_hold(self):
-        self.tap("limiterSwitch")
-        self.assertTrue(wait(lambda: self.names() == [LIMITER + "toggle"]))
+        self.bridge.setTab("mfd")
+        QTest.qWait(150)
+        self.tap("ifcs_speed_limiter")
+        self.assertTrue(wait(lambda: self.names() == [LIMITER]))
+        self.bridge.setTab("flight")
+        QTest.qWait(150)
         self.press(1874, 228)                       # SHIELDS, a brush
-        self.assertEqual(self.names(), [LIMITER + "toggle"])
+        self.assertEqual(self.names(), [LIMITER])
         self.press(1874, 228, hold=1000)
         self.assertTrue(wait(lambda: self.names() ==
-                             [LIMITER + "toggle", "v_power_toggle_shields"]))
+                             [LIMITER, "v_power_toggle_shields"]))
         self.assertTrue(wait(lambda: self.bridge.vehicle["power"]
                              ["shield_generators"] is False))
 
@@ -200,22 +204,6 @@ class AppTests(unittest.TestCase):
             self.settle()
         complaints = [text for text in self.messages if ".qml" in text]
         self.assertEqual(complaints, [])
-
-    def test_a_notch_of_the_limiter_is_one_step(self):
-        slider = self.item("limiterSlider")
-        at = slider.mapToScene(QPointF(slider.width() / 2, 38))
-        feed = self.window._touch.feed
-        feed(DOWN, 1, at)
-        for step in range(1, 12):                   # out to the third notch
-            feed(UPDATE, 1, at + QPointF(step * 7, 0))
-        self.assertTrue(wait(lambda: len(self.game.sent) == 3))
-        feed(UP, 1, at + QPointF(77, 0))
-        self.assertEqual(slider.property("steps"), 0)       # springs back
-        self.press(round(at.x() - slider.width() / 2 + 25), round(at.y()))
-        self.assertTrue(wait(lambda: len(self.game.sent) == 4))
-        QTest.qWait(400)
-        self.assertEqual(self.names(), [LIMITER + "up"] * 3
-                         + [LIMITER + "down"])
 
     def test_hauling_lists_and_filters(self):
         self.bridge.setTab("hauling")
@@ -427,7 +415,7 @@ class AppTests(unittest.TestCase):
         self.tap("blueprintClear")
         self.assertEqual(len(book.rows), everything)
 
-    def test_contracts_show_on_flight_only_while_there_are_any(self):
+    def test_contracts_show_on_flight(self):
         panel = self.item("flightContracts")
         self.assertTrue(wait(panel.isVisible))
         titles = [job["title"] for job in self.bridge.contracts]
@@ -438,7 +426,8 @@ class AppTests(unittest.TestCase):
                          "Deliver 3/5 boxes to Levski")
         self.bridge.client.contract = {}
         self.bridge._game_log = None
-        self.assertTrue(wait(lambda: not panel.isVisible()))
+        self.assertTrue(wait(lambda: not self.bridge.contracts))
+        self.assertTrue(panel.isVisible())          # "No active contract"
 
     def test_on_foot_shows_what_you_carry_and_your_injuries(self):
         self.bridge.setTab("foot")

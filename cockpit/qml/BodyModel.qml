@@ -9,8 +9,7 @@ Solid {
     property alias slung: body.slung
     property alias hip: body.hip
     property bool motion: true
-    property real now: 0
-    tilt: 14; distance: 600; seam: 0; glass: "#ffb84a"
+    tilt: 14; distance: 600; seam: 0.7; upright: 1; panel: Qt.size(7, 9); low: -110; high: 100
     unit: Math.min(width / 1.35, height / 2.35); middle: 0.505
     pulse: motion && injuries.length ? 0.5 + 0.5 * Math.sin(now * 4) : 0.6
     spin: Qt.vector3d(0, 154 + (motion ? now * 21.8 % 360 : 0), 0)

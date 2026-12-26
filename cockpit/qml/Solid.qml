@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick3D
-import QtQuick3D.Helpers
-// A lit model. The camera matches the projection the ring and floor are drawn with.
+// A hologram. The camera matches the projection the ring and floor are drawn with.
 View3D {
     id: view
     property alias geometry: model.geometry
@@ -13,17 +12,18 @@ View3D {
     property real middle: 0.5           // how far down the model's middle is
     property size panel: Qt.size(17, 30)
     property real seam: 1               // how strongly the hull panels show
+    property real upright: 0            // 1: panels run up, not back
     property real worn: 0
     property real power: 1
     property real pulse: 0
-    property color glass: "#2fb4dc"
+    property real now: 0
+    property real low: -35              // where the sweep of light starts and ends
+    property real high: 45
+    property color glass: "#c8f6ff"
     environment: SceneEnvironment {
         backgroundMode: SceneEnvironment.Transparent
         antialiasingMode: SceneEnvironment.MSAA; antialiasingQuality: SceneEnvironment.High
-        tonemapMode: SceneEnvironment.TonemapModeFilmic
-        // A made-up sky, only so that metal and glass have something to reflect.
-        lightProbe: Texture { textureData: ProceduralSkyTextureData { skyTopColor: "#20303c"; skyHorizonColor: "#c4dbe6"; groundBottomColor: "#05080b"; groundHorizonColor: "#33444f"; sunEnergy: 3; textureQuality: ProceduralSkyTextureData.SkyTextureQualityLow } }
-        probeExposure: 0.45
+        tonemapMode: SceneEnvironment.TonemapModeNone
     }
     PerspectiveCamera {
         readonly property real rad: view.tilt * Math.PI / 180
@@ -33,21 +33,24 @@ View3D {
         fieldOfView: 2 * Math.atan(view.height * 50 / view.unit / view.distance) * 180 / Math.PI
         clipNear: 50; clipFar: 2000
     }
-    DirectionalLight { eulerRotation: Qt.vector3d(-52, -38, 0); brightness: 1.5; color: "#fff4e6" }
-    DirectionalLight { eulerRotation: Qt.vector3d(-18, 60, 0); brightness: 0.35; color: "#7fc8ff" }
-    DirectionalLight { eulerRotation: Qt.vector3d(-25, 170, 0); brightness: 0.6; color: "#5fd6ea" }
     Model {
         id: model
         materials: CustomMaterial {
             property size panelSize: view.panel
             property vector2d panel: Qt.vector2d(panelSize.width, panelSize.height)
             property real worn: view.worn
+            property real upright: view.upright
             property real seam: view.seam
             property real power: view.power
             property real pulse: view.pulse
+            property real now: view.now
+            property real low: view.low
+            property real high: view.high
             property color glass: view.glass
-            property color edge: "#3fc4dc"
-            shadingMode: CustomMaterial.Shaded
+            shadingMode: CustomMaterial.Shaded      // but there are no lamps
+            // Only the nearest surface shows, not the parts inside.
+            depthDrawMode: Material.OpaquePrePassDepthDraw
+            sourceBlend: CustomMaterial.One; destinationBlend: CustomMaterial.OneMinusSrcAlpha
             vertexShader: "shaders/solid.vert"; fragmentShader: "shaders/solid.frag"
         }
     }

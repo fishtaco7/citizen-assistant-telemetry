@@ -1,13 +1,13 @@
 import QtQuick
 import Cockpit.Solid 1.0
-// The ship as a solid model, over the ring that ShipView draws.
+// The ship as a hologram, over the ring that ShipView draws.
 Solid {
     id: view
     property string name: ""
     property real health: 1
     property real thrust: 0
     property bool motion: true
-    property real now: 0.9              // one still pose
+    now: 0.9                            // one still pose
     unit: Math.min(width / 3.05, height / 2.55); middle: 0.51
     worn: 1 - Math.max(0, Math.min(1, health))
     power: thrust * (0.8 + 0.2 * Math.sin(now * 9))

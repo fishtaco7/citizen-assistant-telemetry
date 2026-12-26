@@ -7,7 +7,7 @@ Rectangle {
     property color noteColor: "#6d7f91"
     property string icon: ({ "PERSONAL SYSTEMS": "person", OXYGEN: "tank", FOOD: "food", WATER: "drop", BODY: "heat", OUTSIDE: "heat", AIR: "air", GRAVITY: "down", RADIATION: "rays",
         STATUS: "shield", "EVENT LOG": "list", "ACTIVE CONTRACTS": "board", CONTRACTS: "board", "SUIT & EMOTES": "hand", SPEED: "chevrons", ALTITUDE: "hill", HEADING: "compass", CLIMB: "updown", "G-FORCE": "dial",
-        "POWER MANAGEMENT": "bolt", FUEL: "fuel", "SPEED LIMITER": "chevrons", ROUTES: "crate", "THIS RUN": "compass", "THIS CONTRACT": "board", "YOUR RUN": "sliders", NOTES: "list", "QUICK NOTES": "hand", "FLIGHT SETTINGS": "sliders", "WHAT IT IS": "rock", "CAN YOU BREAK IT?": "bolt", SIGNATURES: "target", "WHERE TO MINE": "hill", "ON BOARD": "crate",
+        "POWER MANAGEMENT": "bolt", FUEL: "fuel", ROUTES: "crate", "THIS RUN": "compass", "THIS CONTRACT": "board", "YOUR RUN": "sliders", NOTES: "list", "QUICK NOTES": "hand", "FLIGHT SETTINGS": "sliders", "WHAT IT IS": "rock", "CAN YOU BREAK IT?": "bolt", SIGNATURES: "target", "WHERE TO MINE": "hill", "ON BOARD": "crate",
         BLUEPRINTS: "board", CALCULATOR: "sliders", WARNINGS: "rays", WEAPONS: "target", NAVIGATION: "compass", "MY BUTTONS": "sliders", LANDED: "down" })[title] || ""
     default property alias content: body.data
     color: "#07101a"; radius: 5

@@ -34,8 +34,8 @@ Typing in a search box does borrow the keyboard until you leave the box.
 
 ## Tabs
 
-- **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, the
-  speed limiter, active contracts when you have any, and power management, which is always there.
+- **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, active
+  contracts, and power management, which is always there.
 - **On Foot**: health, oxygen, food, water, air, your weapons and injuries on
   a turning figure, active contracts, an event log, suit buttons and emotes.
 - **MFD**: four displays. The arrows turn each one to another page, and the app
@@ -114,12 +114,6 @@ view, and the box must be set again if the display moves on screen.
 
 **POWER OUTPUT** is the pair of numbers under OUTPUT on the Power Management display,
 like 3 / 38. It fills the **AVAILABLE** strip: how many pips no system is using.
-
-## Speed limiter
-
-The game lets an app switch the limiter on and off and move it one step up or down,
-but doesn't report where the limit is. The slider therefore springs back to the middle:
-every notch it passes sends one step. Your ship's own display shows the number.
 
 ## Hauling
 
@@ -207,7 +201,7 @@ Using them is your decision. To stay strictly within the licence, leave all thre
   bigger because the others drop, not as more than 100%.
 - The 3D ships, armour and guns are shapes made for this app, not the game's
   own models. Fourteen ships have a shape of their own; the rest are drawn by type.
-- The solid models need a graphics card and the PySide6-Addons package. Without them you
+- The 3D holograms need a graphics card and the PySide6-Addons package. Without them you
   get the older flat drawing.
 - The figure follows the log file: the weight of each armour piece, the kind of
   helmet, backpack and gun, and the scope, suppressor and light on a gun. Colours and

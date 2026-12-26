@@ -34,6 +34,7 @@ ColumnLayout {
                             ["Aim assist (ESP)", "ifcs_esp", "v_ifcs_toggle_esp"], ["Stability", "ifcs_stability", "v_ifcs_stability_toggle"]]
                     TouchButton {
                         required property var modelData
+                        objectName: modelData[1]
                         readonly property var value: Bridge.vehicle.flight?.settings?.[modelData[1]]
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1
                         text: modelData[0]; action: modelData[2]; size: 19; on: !!value?.active; dim: !value?.enabled

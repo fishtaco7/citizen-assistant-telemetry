@@ -5,7 +5,7 @@ Rectangle {
     id: bar
     property bool setupOpen: false
     signal setupTapped()
-    readonly property var tabs: [["flight", "FLIGHT"], ["foot", "ON FOOT"], ["mfd", "MFD"], ["mining", "MINING"], ["blueprints", "BLUEPRINTS"], ["keys", "KEYBINDS"]]
+    readonly property var tabs: [["flight", "FLIGHT"], ["foot", "ON FOOT"], ["mfd", "MFD"], ["mining", "MINING"], ["hauling", "HAULING"], ["blueprints", "BLUEPRINTS"], ["notes", "NOTES"], ["keys", "KEYBINDS"]]
     radius: 6
     gradient: Gradient { GradientStop { position: 0; color: "#22333e" } GradientStop { position: 0.55; color: "#141d27" } GradientStop { position: 1; color: "#0c1219" } }
     border { width: 1; color: Qt.alpha("#4fd1e0", 0.35) }

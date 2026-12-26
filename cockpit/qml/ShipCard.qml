@@ -25,8 +25,12 @@ Panel {
             id: ship
             anchors { fill: parent; leftMargin: -10; rightMargin: -10 }
             name: card.v.name || ""; health: card.v.health ?? 1; faces: card.faces
-            motion: Bridge.settings.ship_motion
+            motion: Bridge.settings.ship_motion; solid: solidModels
             thrust: card.v.power?.engines ? Math.min(1, 0.4 + (card.v.flight?.instruments?.speed || 0) / 400) : 0
+            Loader {
+                anchors.fill: parent; active: solidModels && ship.name !== ""; source: "ShipModel.qml"
+                onLoaded: { item.name = Qt.binding(() => ship.name); item.health = Qt.binding(() => ship.health); item.thrust = Qt.binding(() => ship.thrust); item.motion = Qt.binding(() => ship.motion) }
+            }
             MouseArea {
                 anchors.fill: parent
                 onPressed: function(touch) { ship.pressed = ship.zoneAt(touch.x, touch.y) }

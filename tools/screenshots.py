@@ -16,7 +16,7 @@ from cockpit.simulator import PASSPHRASE, Simulator  # noqa: E402
 out = Path(sys.argv[1])
 size = tuple(map(int, sys.argv[2].split("x"))) if len(sys.argv) > 2 else (2560, 720)
 app = QApplication([])
-for scene, tabs in (("flight", ("flight", "mfd", "keys")), ("foot", ("foot",)),
+for scene, tabs in (("flight", ("flight", "mfd", "hauling", "notes", "keys")), ("foot", ("foot",)),
                     ("quantum", ("flight",)), ("landed", ("flight",)), ("mining", ("mining", "blueprints"))):
     game = Simulator(scene)
     bridge = Bridge(Config(out / "config.json"), game.address, PASSPHRASE)

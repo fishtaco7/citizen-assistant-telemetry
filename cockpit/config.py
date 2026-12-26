@@ -26,6 +26,7 @@ DEFAULTS: dict = {
     "laser": {"name": "Arbor MH1", "count": 1, "modules": []},
     "laser_counted": False,         # shown resistance has the laser in it
     "targets": [],                  # ores marked with a star
+    "hauling": {},                  # hold, money, sorting and filters
     "game_log": True,               # weapons, injuries and contracts
     "paid": {},                     # contract -> what it paid you last
     "alerts": {},                   # warning -> False when switched off

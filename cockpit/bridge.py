@@ -10,10 +10,13 @@ from . import (alerts, contracts, gamelog, mininginfo, rocks, rules,
                updater)
 from .blueprints import BlueprintBook
 from .client import TelemetryClient
+from .frames import FrameCounter, game_monitor
+from .haulbook import HaulBook
 from .config import Config, config_dir, protect
 from .keybinds import DANGEROUS, Keybinds, find_profile, pretty
 from .keysender import KeySender
 from .mining import MiningData
+from .notes import Notes
 from .orefinder import LiveData
 from .scanner import ScreenReader
 
@@ -27,6 +30,7 @@ SHIELDS = {"front": "v_shield_raise_level_forward",
            "left": "v_shield_raise_level_left",
            "right": "v_shield_raise_level_right",
            "even": "v_shield_reset_level"}
+STEP_MS = 120                       # the game refuses commands sent faster
 DEMO_OUTPUT = 20                    # pips the demo ship can share out
 DEMO_ROCK = {"mass": 7400.0, "resistance": 41.0, "instability": 388.0}
 DEMO_PAID = dict(zip(gamelog.DEMO_CONTRACTS, (68_250, 45_000)))
@@ -95,7 +99,9 @@ class Bridge(QObject):
     quitWanted = Signal()
     updateChanged = Signal()
     restartWanted = Signal()
+    fpsChanged = Signal()
     _done = Signal(str, str)
+    _stepped = Signal(str, str)
 
     def __init__(self, config: Config, address: str = "", passphrase: str = "",
                  keys: Keybinds | None = None, sender: KeySender | None = None,
@@ -110,7 +116,13 @@ class Bridge(QObject):
         self.data = MiningData()
         self.live = LiveData()
         self._book = BlueprintBook(self)
+        self._hauling = HaulBook(config, self.demo, self)
+        self._notes = Notes(not self.demo, self)
+        self._notes.failed.connect(lambda text: self.toast.emit(text, False))
+        self._frames, self._fps = FrameCounter(), 0
+        self._weights = [1.0] * 4           # of the demo ship's shields
         self._frame: dict = {}
+        self._raw: dict | None = self._frame
         self._status = "off"
         self._contract: dict = {}
         self._actions: dict = {}
@@ -145,6 +157,7 @@ class Bridge(QObject):
         self._switcher = rules.TabSwitcher()
         self._changes = rules.ChangeLog()
         self._done.connect(self._on_done)
+        self._stepped.connect(self._on_step)
         self._update = {"text": "", "ready": "", "busy": False}
         self._updater: _Updater | None = None
 
@@ -168,6 +181,14 @@ class Bridge(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(REFRESH_MS)
+        self._second = QTimer(self)
+        self._second.timeout.connect(self._count_frames)
+        if not self.demo:
+            self._second.start(1000)
+        self._steps: list[str] = []         # of the speed limiter, to send
+        self._stepper = QTimer(self)
+        self._stepper.setInterval(STEP_MS)
+        self._stepper.timeout.connect(self._send_step)
         self._slow = QTimer(self)
         self._slow.timeout.connect(self._reload_keys)
         self._slow.start(3000)
@@ -178,6 +199,10 @@ class Bridge(QObject):
         self.sounder.stop()
         self._timer.stop()
         self._slow.stop()
+        self._second.stop()
+        self._notes.save()
+        self._hauling.close()
+        self._stepper.stop()
         self.reader.stop()
         if self._game_log is not None:
             self._game_log.stop()
@@ -212,9 +237,10 @@ class Bridge(QObject):
         self.reader.wanted = frozenset(wanted)
         self._watch(frame)
         self._read_log(client.contract)
-        if frame is self._frame:
+        if frame is self._raw:
             return
-        self._frame = frame
+        self._frame = self._demo_shields(frame) if self.demo else frame
+        self._raw = frame
         self.frameChanged.emit()
         if client.contract != self._contract:
             self._contract = client.contract
@@ -525,6 +551,33 @@ class Bridge(QObject):
         else:
             self.client.trigger(action, self._done.emit)
 
+    @Slot(bool)
+    def stepLimiter(self, up: bool) -> None:
+        """One notch of the slider is one step of the speed limit."""
+        step = "v_ifcs_speed_limiter_" + ("up" if up else "down")
+        back = "v_ifcs_speed_limiter_" + ("down" if up else "up")
+        if step not in self._actions:
+            self.act(step)              # says why it cannot
+        elif self._steps and self._steps[-1] == back:
+            self._steps.pop()           # slid back before it was sent
+        else:
+            self._steps.append(step)
+            if not self._stepper.isActive():
+                self._send_step()
+                self._stepper.start()
+
+    def _send_step(self) -> None:
+        if not self._steps or self._status != "live":
+            self._steps.clear()
+            self._stepper.stop()
+            return
+        self.client.trigger(self._steps.pop(0), self._stepped.emit)
+
+    def _on_step(self, _action: str, result: str) -> None:
+        if result != "ok":
+            self._steps.clear()
+            self.toast.emit(result, False)
+
     @Slot(str, bool)
     def pressKey(self, action: str, hold: bool = False) -> None:
         """Press the key the game has for an action its API leaves out."""
@@ -546,7 +599,24 @@ class Bridge(QObject):
     def raiseShield(self, side: str) -> None:
         """Move shield strength to one side, or spread it evenly."""
         if side in SHIELDS:
+            if self.demo and side == "even":
+                self._weights = [1.0] * 4
+            elif self.demo:
+                self._weights = [
+                    max(.25, min(2.0, weight + (.3 if name == side else -.1)))
+                    for name, weight in zip(SHIELDS, self._weights)]
             self.pressKey(SHIELDS[side], False)
+
+    def _demo_shields(self, frame: dict) -> dict:
+        state = frame.get("vehicle", {}).get("state", {})
+        faces = state.get("shields", {}).get("faces", [])
+        if len(faces) != 4:
+            return frame
+        shields = {**state["shields"], "faces": [
+            min(1.0, face * weight)
+            for face, weight in zip(faces, self._weights)]}
+        return {**frame, "vehicle": {**frame["vehicle"], "state":
+                                     {**state, "shields": shields}}}
 
     def _demo_pips(self, action: str) -> None:
         parts = action.replace("v_engineering_assignment_", "").split("_")
@@ -719,6 +789,28 @@ class Bridge(QObject):
     @Slot(str, str, result="QVariantList")
     def keyRows(self, group: str, text: str):
         return self.keys.search(group, text)
+
+    @Property(QObject, constant=True)
+    def hauling(self):
+        return self._hauling
+
+    @Property(QObject, constant=True)
+    def notes(self):
+        return self._notes
+
+    @Property(int, notify=fpsChanged)
+    def fps(self):
+        """What the game's monitor gets, generated frames too; 0: unknown."""
+        return self._fps
+
+    def _count_frames(self) -> None:
+        shown = self._frames.rate(game_monitor())
+        # Never less than the game says it draws: then it was not counted.
+        drawn = self.game.get("debug", {}).get("fps", 0)
+        fps = round(shown) if shown >= drawn * .97 else 0
+        if fps != self._fps:
+            self._fps = fps
+            self.fpsChanged.emit()
 
     @Property(QObject, constant=True)
     def book(self):

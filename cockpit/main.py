@@ -31,6 +31,22 @@ from .version import VERSION
 
 HERE = Path(__file__).parent
 TITLE = "Citizen Assistant Telemetry"
+
+
+def solid_models() -> bool:
+    """Whether the ship and the figure can be drawn on the graphics card."""
+    if (os.environ.get("QT_QUICK_BACKEND") == "software"
+            or QGuiApplication.platformName() == "offscreen"):
+        return False
+    try:
+        from .solid import BodySolid, ShipSolid
+    except ImportError:             # PySide6-Addons is not installed
+        return False
+    qmlRegisterType(ShipSolid, "Cockpit.Solid", 1, 0, "ShipSolid")
+    qmlRegisterType(BodySolid, "Cockpit.Solid", 1, 0, "BodySolid")
+    return True
+
+
 GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
 
 
@@ -66,6 +82,7 @@ class Window(QQuickView):
         self.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         self.rootContext().setContextProperty("Bridge", bridge)
         self.rootContext().setContextProperty("appVersion", VERSION)
+        self.rootContext().setContextProperty("solidModels", solid_models())
         self.setSource(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
 
     def nativeEvent(self, kind, message):

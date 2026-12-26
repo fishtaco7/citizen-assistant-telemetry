@@ -28,8 +28,12 @@ Panel {
         id: hologram
         objectName: "body"
         anchors { left: parent.left; leftMargin: 300; right: parent.right; top: where.bottom; bottom: vitals.top; bottomMargin: 4 }
-        injuries: panel.me.injuries; motion: Bridge.settings.ship_motion
+        injuries: panel.me.injuries; motion: Bridge.settings.ship_motion; solid: solidModels
         look: panel.me.body.look; hand: panel.me.body.hand; slung: panel.me.body.slung; hip: panel.me.body.hip
+        Loader {
+            anchors.fill: parent; active: solidModels; source: "BodyModel.qml"
+            onLoaded: { for (let key of ["injuries", "motion", "look", "hand", "slung", "hip"]) item[key] = Qt.binding(() => hologram[key]) }
+        }
     }
     Column {
         anchors { right: parent.right; bottom: vitals.top; bottomMargin: 10 } spacing: 6

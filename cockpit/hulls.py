@@ -7,11 +7,26 @@ x is right, y is forward, z is up; a ship is about two units long.
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from functools import lru_cache
 
 import numpy as np
 
+from . import smooth
+
 HULL, GLASS, ENGINE, ACCENT = range(4)
+_fine = False                       # building for the graphics card
+
+
+@contextmanager
+def fine():
+    """Parts made inside this are smooth surfaces, not a few flat faces."""
+    global _fine
+    _fine = True
+    try:
+        yield
+    finally:
+        _fine = False
 
 KINDS = (
     ("rover", r"cyclone|ursa|rover|ballista|nova|storm|spartan|roc|ptv|mule|"
@@ -39,6 +54,8 @@ def kind_of(name: str) -> str:
 
 def _loft(sections, material=HULL, x=0.0, chamfer=0.55):
     """A body through cross-sections (y, z, half width, half height)."""
+    if _fine:
+        return smooth.loft(sections, material, x, chamfer)
     ring = [(chamfer, 1), (1, .35), (1, -.45), (chamfer, -1),
             (-chamfer, -1), (-1, -.45), (-1, .35), (-chamfer, 1)]
     loops = [[(x + a * w, y, z + b * h) for a, b in ring]
@@ -48,13 +65,15 @@ def _loft(sections, material=HULL, x=0.0, chamfer=0.55):
         for i in range(8):
             j = (i + 1) % 8
             faces.append(([one[i], one[j], two[j], two[i]], material))
-    faces.append((loops[0], material))
-    faces.append((loops[-1][::-1], material))
+    faces.append((loops[0][::-1], material))
+    faces.append((loops[-1], material))
     return faces
 
 
 def _plate(outline, thickness, material=HULL):
     """A thin wing or fin: the outline is its middle line, in space."""
+    if _fine:
+        return smooth.plate(outline, thickness, material)
     points = np.asarray(outline, float)
     normal = np.cross(points[1] - points[0], points[2] - points[0])
     normal *= thickness / np.linalg.norm(normal)
@@ -72,6 +91,8 @@ def _plate(outline, thickness, material=HULL):
 def _wing(stations, material=HULL):
     """A thick wing that can melt into the body, through stations
     (x, front edge, back edge, z, half thickness), from root to tip."""
+    if _fine:
+        return smooth.wing(stations, material)
     loops = []
     for x, front, back, z, thick in stations:
         deep = front - back
@@ -100,7 +121,7 @@ def _engine(x, y, z, radius, length=0.3):
     out = _loft([(y, z, radius * .8, radius * .8),
                  (y + length * .3, z, radius, radius),
                  (y + length, z, radius * .75, radius * .75)], ACCENT, x, .5)
-    angles = np.linspace(0, 2 * np.pi, 9)[:-1]
+    angles = np.linspace(0, 2 * np.pi, 25 if _fine else 9)[:-1]
     disc = [(x + radius * .62 * np.cos(a), y - .012,
              z + radius * .62 * np.sin(a)) for a in angles]
     return out + [(disc, ENGINE)]
@@ -191,6 +212,10 @@ def _rover():
     return out
 
 
+KIND_SHAPES = {"fighter": _fighter, "miner": _miner, "hauler": _hauler,
+               "capital": _capital, "rover": _rover}
+
+
 class Hull:
     """A shape prepared for drawing: points, faces, and what never changes."""
 
@@ -212,17 +237,23 @@ class Hull:
         self.normals = normals / np.where(length > 0, length, 1)
 
 
-@lru_cache(maxsize=32)
-def hull_for(name: str) -> Hull:
+def builder_for(name: str):
     """The ship's own shape if there is one, else that of its kind."""
     from .fleet import SHIPS
     for pattern, build in SHIPS:
         if re.search(pattern, name.casefold()):
-            return Hull(build())
-    return hull(kind_of(name))
+            return build
+    return KIND_SHAPES[kind_of(name)]
+
+
+@lru_cache(maxsize=32)
+def hull_for(name: str) -> Hull:
+    build = builder_for(name)
+    if build in KIND_SHAPES.values():
+        return hull(kind_of(name))
+    return Hull(build())
 
 
 @lru_cache(maxsize=None)
 def hull(kind: str) -> Hull:
-    return Hull({"fighter": _fighter, "miner": _miner, "hauler": _hauler,
-                 "capital": _capital, "rover": _rover}[kind]())
+    return Hull(KIND_SHAPES[kind]())

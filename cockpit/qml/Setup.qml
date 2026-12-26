@@ -118,7 +118,7 @@ Rectangle {
             Item { Layout.fillHeight: true } } }
     Component { id: about
         ColumnLayout { spacing: 16
-            Words { Layout.maximumWidth: 1300; size: 22; text: "Citizen Assistant Telemetry " + appVersion + "\n\nUnofficial and independent. Not endorsed or supported by RSI or Cloud Imperium Games.\n\nYour game data stays on this PC. Ore locations come from scminer.rocks. The ships and the figure are simple shapes made for this app, not the game's own models." }
+            Words { Layout.maximumWidth: 1300; size: 22; text: "Citizen Assistant Telemetry " + appVersion + "\n\nUnofficial and independent. Not endorsed or supported by RSI or Cloud Imperium Games.\n\nYour game data stays on this PC. Ore locations come from scminer.rocks, trade prices from UEX (uexcorp.space). The ships and the figure are shapes made for this app, not the game's own models." }
             Rectangle { Layout.fillWidth: true; Layout.maximumWidth: 1300; Layout.preferredHeight: 110; radius: 4; color: "#0f171f"; border { width: Bridge.update.ready ? 2 : 0; color: "#5ed68a" }
                 Column { x: 20; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 300; spacing: 4
                     Label { text: "Updates"; size: 23; font.weight: Font.DemiBold }

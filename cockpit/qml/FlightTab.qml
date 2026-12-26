@@ -6,7 +6,6 @@ RowLayout {
     spacing: 14
     readonly property var v: Bridge.vehicle
     readonly property var d: v.flight?.instruments || ({})
-    readonly property var s: v.flight?.settings || ({})
     readonly property var st: v.flight?.state || ({})
     readonly property bool onGround: !!st.is_landed && Bridge.settings.service_card
     ShipCard { Layout.preferredWidth: 480; Layout.fillHeight: true }
@@ -54,26 +53,6 @@ RowLayout {
             }
         }
         ContractPanel { objectName: "flightContracts"; compact: true; visible: Bridge.contracts.length > 0; Layout.fillWidth: true; Layout.preferredHeight: 218; Layout.maximumHeight: 218 }
-        Panel {
-            Layout.fillWidth: true; Layout.fillHeight: true; title: "CONTROLS"
-            GridLayout {
-                anchors.fill: parent; columns: 3; rowSpacing: 10; columnSpacing: 10
-                Repeater {
-                    model: [["GEAR", "v_toggle_landing_system"], ["LIGHTS", "v_lights"], ["LANDING CALL", "v_atc_request"],
-                            ["NAV / SCM", "v_master_mode_cycle"], ["COUPLED", "v_ifcs_vector_decoupling_toggle"], ["G-SAFE", "v_ifcs_toggle_gforce_safety"],
-                            ["FLIGHT READY", "v_flightready"], ["VTOL", "v_vtol_toggle"], ["QUANTUM", "v_toggle_qdrive_engagement"]]
-                    TouchButton {
-                        required property var modelData
-                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1
-                        objectName: "control-" + modelData[0]; text: modelData[0]; action: modelData[1]; size: 18
-                        on: ({ GEAR: tab.st.gear === "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED", LIGHTS: !!tab.v.lights_enabled,
-                               "NAV / SCM": F.word(tab.v.master_mode?.mode, "VEHICLE_MASTER_MODE_") === "NAVIGATION",
-                               COUPLED: !!tab.s.ifcs_coupled?.active, "G-SAFE": !!tab.s.ifcs_g_safe?.active,
-                               VTOL: tab.st.vtol === "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED" })[modelData[0]] || false
-                        sub: modelData[0] === "GEAR" ? F.word(tab.st.gear, "VEHICLE_COMPONENT_DEPLOYMENT_STATE_") : modelData[0] === "NAV / SCM" ? F.word(tab.v.master_mode?.mode, "VEHICLE_MASTER_MODE_") : danger ? "HOLD" : on ? "ON" : ""
-                    }
-                }
-            }
-        }
+        LimiterPanel { Layout.fillWidth: true; Layout.fillHeight: true }
     }
 }

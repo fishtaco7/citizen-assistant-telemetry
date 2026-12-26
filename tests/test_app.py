@@ -23,6 +23,7 @@ from cockpit.shipview import ShipView  # noqa: E402
 from cockpit.touch import CAPTURE_LOST, DOWN, UP, UPDATE  # noqa: E402
 from cockpit.simulator import PASSPHRASE, Simulator  # noqa: E402
 
+LIMITER = "v_ifcs_speed_limiter_"
 app = QApplication.instance() or QApplication([])
 
 
@@ -141,13 +142,13 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: ores.property("contentY") > 50))
 
     def test_tap_sends_one_action_and_danger_needs_a_hold(self):
-        self.tap("control-LIGHTS")
-        self.assertTrue(wait(lambda: self.names() == ["v_lights"]))
+        self.tap("limiterSwitch")
+        self.assertTrue(wait(lambda: self.names() == [LIMITER + "toggle"]))
         self.press(1874, 228)                       # SHIELDS, a brush
-        self.assertEqual(self.names(), ["v_lights"])
+        self.assertEqual(self.names(), [LIMITER + "toggle"])
         self.press(1874, 228, hold=1000)
         self.assertTrue(wait(lambda: self.names() ==
-                             ["v_lights", "v_power_toggle_shields"]))
+                             [LIMITER + "toggle", "v_power_toggle_shields"]))
         self.assertTrue(wait(lambda: self.bridge.vehicle["power"]
                              ["shield_generators"] is False))
 
@@ -173,7 +174,8 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: rows.incubatingObjectCount() == 0))
 
     def test_every_tab_and_page_loads_without_a_complaint(self):
-        tabs = ("flight", "foot", "mfd", "mining", "blueprints", "keys")
+        tabs = ("flight", "foot", "mfd", "mining", "hauling", "blueprints",
+                "notes", "keys")
         for tab in tabs:
             self.bridge.setTab(tab)
             QTest.qWait(120)
@@ -198,6 +200,61 @@ class AppTests(unittest.TestCase):
             self.settle()
         complaints = [text for text in self.messages if ".qml" in text]
         self.assertEqual(complaints, [])
+
+    def test_a_notch_of_the_limiter_is_one_step(self):
+        slider = self.item("limiterSlider")
+        at = slider.mapToScene(QPointF(slider.width() / 2, 38))
+        feed = self.window._touch.feed
+        feed(DOWN, 1, at)
+        for step in range(1, 12):                   # out to the third notch
+            feed(UPDATE, 1, at + QPointF(step * 7, 0))
+        self.assertTrue(wait(lambda: len(self.game.sent) == 3))
+        feed(UP, 1, at + QPointF(77, 0))
+        self.assertEqual(slider.property("steps"), 0)       # springs back
+        self.press(round(at.x() - slider.width() / 2 + 25), round(at.y()))
+        self.assertTrue(wait(lambda: len(self.game.sent) == 4))
+        QTest.qWait(400)
+        self.assertEqual(self.names(), [LIMITER + "up"] * 3
+                         + [LIMITER + "down"])
+
+    def test_hauling_lists_and_filters(self):
+        self.bridge.setTab("hauling")
+        book = self.bridge.hauling
+        self.assertTrue(wait(lambda: len(book.routes) == 8))
+        self.assertEqual(book.detail["title"], book.routes[0]["ware"])
+        self.tap("hold-32")
+        self.assertTrue(wait(lambda: "32 SCU" in book.routes[0]["facts"]))
+        self.tap("only-light")
+        self.assertTrue(wait(lambda: len(book.routes) < 8))
+        self.tap("rank-TRAINEE")
+        self.assertTrue(wait(lambda: {job["rank"] for job in book.contracts}
+                             == {"TRAINEE"}))
+        book.show("job", book.contracts[0]["id"])
+        self.assertEqual(book.detail["kind"], "job")
+        self.tap("haulNote")
+        self.assertIn(book.contracts[0]["title"], self.bridge.notes.text)
+        again = Config(self.config.path)
+        self.assertEqual((again["hauling"]["hold"], again["hauling"]["rank"]),
+                         (32, "TRAINEE"))
+
+    def test_notes_are_typed_and_the_keyboard_goes_back(self):
+        focus = []
+        self.bridge.focusWanted.connect(focus.append)
+        self.bridge.setTab("notes")
+        QTest.qWait(150)
+        self.window.requestActivate()
+        self.tap("notesText")
+        self.assertTrue(focus and focus[-1])
+        for letter in "hello":
+            QTest.keyClick(self.window, letter)
+        self.assertIn("hello", self.bridge.notes.text)
+        self.tap("noteDone")
+        self.assertFalse(focus[-1])
+        self.tap("notePlace")
+        self.assertIn("Western Expanse", self.bridge.notes.text)
+        self.tap("notesText")
+        self.bridge.setTab("flight")                # leaving it is enough
+        self.assertTrue(wait(lambda: not focus[-1]))
 
     def test_choices_are_remembered(self):
         self.bridge.turnMfd(0, 1)

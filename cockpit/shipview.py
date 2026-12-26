@@ -1,4 +1,4 @@
-"""The hologram: a 3D ship inside a ring of touchable shield walls."""
+"""The hologram: a 3D ship inside a bubble of touchable shields."""
 from __future__ import annotations
 
 import math
@@ -8,13 +8,14 @@ from functools import lru_cache
 import numpy as np
 from PySide6.QtCore import Property, QPointF, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (QBrush, QColor, QImage, QLinearGradient, QPainter,
-                           QPen, QPolygonF, QRadialGradient)
+                           QPainterPath, QPen, QPolygonF, QRadialGradient)
 from PySide6.QtQuick import QQuickPaintedItem
 
 from .hulls import ACCENT, ENGINE, GLASS, HULL, hull_for
 
 FRAME_MS = 80                       # the sway is slow; this looks smooth
-RADIUS = 1.30                       # of the shield ring; a ship reaches 1.05
+RADIUS = 1.30                       # of the shields; a ship reaches 1.05
+FLAT = .62                          # how high the bubble is for its width
 TILT = math.radians(48)             # looking down from behind
 DISTANCE = 5.2
 LIGHT = np.array([-0.45, 0.35, 0.82])
@@ -26,8 +27,8 @@ QUADRANTS = (("front", 0, 40), ("back", 180, 40), ("left", 270, 40),
 
 
 def zones(count: int):
-    """(name, middle, half size) per reported face. The game does not name
-    its faces; this order is front, back, left, right."""
+    """(name, middle, half size) per reported face. The game sends
+    them in this order: front, back, left, right."""
     return ZONES.get(count, QUADRANTS)
 
 
@@ -36,6 +37,19 @@ def shield_color(level: float) -> QColor:
         return QColor("#7a3540")
     return QColor("#e86a6a" if level < 0.25 else
                   "#ffb020" if level < 0.6 else "#4fd1e0")
+
+
+def shares(faces: list[float]) -> list[float]:
+    """How big to draw each side: 1 is its even part of a full shield.
+
+    Moving shields to one side makes that side bigger and the others smaller.
+    The game reports a side as full at most, so what tells a stronger side
+    is how it compares with the others.
+    """
+    mean = sum(faces) / len(faces) if faces else 0
+    if mean <= 0:
+        return [0.0] * len(faces)
+    return [min(1.9, face / mean) * (.55 + .45 * mean) for face in faces]
 
 
 SHADES = 24
@@ -75,9 +89,10 @@ class ShipView(QQuickPaintedItem):
         self._name, self._health = "", 1.0
         self._faces: list[float] = []
         self._thrust, self._pressed = 0.0, ""
-        self._motion = True
+        self._motion, self._solid = True, False
         self._flash: dict[str, float] = {}
         self._key, self._still = None, []
+        self._sizes: list[float] = []       # as drawn; they grow smoothly
         self._timer = QTimer(self)
         self._timer.setInterval(FRAME_MS)
         self._timer.timeout.connect(self.update)
@@ -110,6 +125,8 @@ class ShipView(QQuickPaintedItem):
                      notify=changed)
     thrust = Property(float, *_property(float, "_thrust"), notify=changed)
     motion = Property(bool, *_property(bool, "_motion"), notify=changed)
+    # The ship itself is a solid model on top of this: draw only the ring.
+    solid = Property(bool, *_property(bool, "_solid"), notify=changed)
     pressed = Property(str, *_property(str, "_pressed"), notify=changed)
 
     # -- camera --------------------------------------------------------
@@ -172,7 +189,7 @@ class ShipView(QQuickPaintedItem):
         # A slow sweep, like a radar.
         painter.setPen(QPen(QColor(79, 209, 224, 90), 2))
         painter.drawPolyline(_shape(self._arc(now * 40 % 360, 16, -.45, 1.15)))
-        if self._name:
+        if self._name and not self._solid:
             self._ship(painter, now)
         painter.drawImage(0, 0, over)
 
@@ -184,11 +201,18 @@ class ShipView(QQuickPaintedItem):
         glow = tuple(round(max(0.0, 1 - (now - at) / 0.7), 1)
                      for at in self._flash.values())
         scale = painter.device().devicePixelRatioF()
+        wanted = shares(self._faces)
+        if len(self._sizes) != len(wanted):
+            self._sizes = wanted
+        self._sizes = [size + (goal - size) * .3 if abs(goal - size) > .012
+                       else goal for size, goal in zip(self._sizes, wanted)]
         key = (tuple(round(face, 2) for face in self._faces), self._pressed,
+               tuple(round(size, 2) for size in self._sizes),
                glow, self.width(), self.height(), scale)
         if key != self._key:
             self._key = key
-            walls = list(zip(zones(len(self._faces)), self._faces))
+            walls = list(zip(zones(len(self._faces)), self._faces,
+                             self._sizes))
             self._still = []
             for front in (False, True):
                 image = QImage(round(self.width() * scale),
@@ -200,9 +224,9 @@ class ShipView(QQuickPaintedItem):
                 brush.setRenderHint(QPainter.RenderHint.Antialiasing)
                 if not front:
                     self._floor(brush)
-                for (name, at, half), level in walls:
+                for (name, at, half), level, size in walls:
                     if (name == "back") is front:
-                        self._wall(brush, name, at, half, level, now)
+                        self._shell(brush, name, at, half, level, size, now)
                 brush.end()
                 self._still.append(image)
         return self._still
@@ -222,38 +246,68 @@ class ShipView(QQuickPaintedItem):
             painter.drawPolyline(QPolygonF(
                 [QPointF(*p) for p in self._arc(0, 180, -.45, radius)]))
 
-    def _wall(self, painter, name, at, half, level, now) -> None:
+    def _on_shell(self, around, up) -> np.ndarray:
+        """Pixels of points on the bubble: degrees around, degrees up."""
+        around, up = np.radians(around), np.radians(up)
+        flat = RADIUS * np.cos(up)
+        return self._project(np.column_stack((
+            flat * np.sin(around), flat * np.cos(around),
+            RADIUS * FLAT * np.sin(up))))[0]
+
+    def _shell(self, painter, name, at, half, level, size, now) -> None:
+        """One side of the shield: a curved piece of a bubble round the ship.
+        A stronger side is wider, taller and brighter."""
         color = shield_color(level)
-        height = 0.10 + 0.20 * max(0.0, min(1.0, level))
-        low, high = self._arc(at, half, -.08), self._arc(at, half, height)
         since = now - self._flash.get(name, -9.0)
         boost = max(0.0, 1 - since / 0.7) + (0.6 if self._pressed == name
                                              else 0)
-        shape = QPolygonF([QPointF(*p) for p in low]
-                          + [QPointF(*p) for p in high[::-1]])
-        top, bottom = float(high[:, 1].min()), float(low[:, 1].max())
-        fill = QLinearGradient(0, top, 0, max(bottom, top + 1))
-        strong, weak = QColor(color), QColor(color)
-        strong.setAlpha(int(min(255, 40 + 70 * level + 130 * boost)))
-        weak.setAlpha(int(min(255, 90 + 60 * level + 90 * boost)))
-        fill.setColorAt(0, strong)
-        fill.setColorAt(1, weak)
+        if half < 60:               # four sides share the way round
+            half = min(43.0, 8 + 24 * size)
+        low, high = -9.0 - 3 * size, 4 + 26 * size
+        wide = np.linspace(-half, half, max(9, int(half / 3)))
+        # The upper edge drops towards the ends, like a cut from a bubble.
+        crown = low + (high - low) * np.sqrt(np.clip(
+            1 - np.abs(wide / half) ** 4, .12, 1))
+        bottom = self._on_shell(at + wide, np.full(len(wide), low))
+        top = self._on_shell(at + wide, crown)
+        outline = _shape(np.vstack((bottom, top[::-1])))
+        strong = max(0.0, min(1.0, .35 + .35 * size)) * (.25 + .75 * level)
+
+        def tint(alpha):
+            shade = QColor(color)
+            shade.setAlpha(int(max(0, min(255, alpha))))
+            return shade
+
+        fill = QLinearGradient(0, float(top[:, 1].min()), 0,
+                               max(float(bottom[:, 1].max()),
+                                   float(top[:, 1].min()) + 1))
+        fill.setColorAt(0, tint(30 + 60 * strong + 90 * boost))
+        fill.setColorAt(1, tint(50 + 130 * strong + 90 * boost))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
-        painter.drawPolygon(shape)
-        # Struts split the wall into panels.
-        faint = QColor(color)
-        faint.setAlpha(90)
-        painter.setPen(QPen(faint, 1))
-        for i in range(0, len(low), 3):
-            painter.drawLine(QPointF(*low[i]), QPointF(*high[i]))
+        painter.drawPolygon(outline)
+        # Hexagons, cut off at the edge of the shell.
+        path = QPainterPath()
+        path.addPolygon(outline)
+        painter.save()
+        painter.setClipPath(path)
+        painter.setPen(QPen(tint(45 + 120 * strong + 60 * boost), 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        for width, alpha in ((7, 50), (2.5, 255)):
-            line = QColor(color)
-            line.setAlpha(alpha)
-            painter.setPen(QPen(line, width, Qt.PenStyle.SolidLine,
+        corner = np.radians(np.arange(0, 361, 60))
+        cell = 5.4
+        for row in range(int((high - low) / (cell * 1.5)) + 2):
+            up = low + row * cell * 1.5
+            shift = cell * .87 * (row % 2)
+            for x in np.arange(-half - cell * 2, half + cell * 2, cell * 1.74):
+                painter.drawPolyline(_shape(self._on_shell(
+                    at + x + shift + cell * np.sin(corner),
+                    up + cell * np.cos(corner))))
+        painter.restore()
+        for line, width, alpha in ((bottom, 6, 55), (bottom, 2.5, 255),
+                                   (top, 1.5, 90 + 130 * strong)):
+            painter.setPen(QPen(tint(alpha), width, Qt.PenStyle.SolidLine,
                                 Qt.PenCapStyle.RoundCap))
-            painter.drawPolyline(QPolygonF([QPointF(*p) for p in low]))
+            painter.drawPolyline(_shape(line))
 
     def _ship(self, painter: QPainter, now: float) -> None:
         model = hull_for(self._name)

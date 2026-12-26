@@ -65,9 +65,9 @@ def _head(style: str, weight: int) -> list:
                                (0, .10, .89, .108, .06), (0, .07, .965, .07,
                                                           .045)], GLASS)
     if weight < 3:
-        return out + _upright([(0, .105, .79, .07, .035),
-                               (0, .12, .87, .098, .045),
-                               (0, .10, .93, .07, .03)], GLASS)
+        return out + _upright([(0, .115, .785, .066, .035),
+                               (0, .128, .86, .096, .045),
+                               (0, .118, .925, .078, .04)], GLASS)
     # Heavy: a narrow visor over a strong jaw, and a ridge on top.
     out += _upright([(0, .115, .84, .098, .04), (0, .125, .87, .105, .045),
                      (0, .115, .905, .095, .04)], GLASS)
@@ -130,8 +130,9 @@ def _arm(side: int, weight: int, hand: str) -> list:
     part = LEFT_ARM if side < 0 else RIGHT_ARM
     suit, plate = SUIT + part, PLATE + part
     out = _upright([(side * .335, -.02, .30, .053, .058),
-                    (side * .30, 0, .58, .065, .07),
-                    (side * .25, 0, .70, .05, .06)], suit)
+                    (side * .30, 0, .58, .066, .072),
+                    (side * .255, 0, .665, .072, .076),
+                    (side * .20, 0, .715, .045, .06)], suit)
     if hand in LONG:
         reach, palm = (.42, .06) if side < 0 else (.24, .10)
         line = [(side * .345, -.05, .30), (side * .24, .12, .31),
@@ -148,6 +149,15 @@ def _arm(side: int, weight: int, hand: str) -> list:
     else:
         out += _upright([(x, y, z, w, w + .004) for (x, y, z), w in
                          zip(line[::-1], (.044, .048, .056))], suit)
+    # A gloved hand.
+    x, y, z = line[2]
+    if ahead:
+        out += _loft([(y - .02, z, .036, .040), (y + .05, z, .044, .046),
+                      (y + .10, z - .01, .030, .036)], ACCENT, x, .6)
+    else:
+        out += _upright([(x, y, z - .10, .026, .034), (x, y, z - .05, .036,
+                                                       .046),
+                         (x, y, z + .01, .034, .040)], ACCENT)
     if not weight:
         return out
     big = .075 + .016 * weight      # shoulder guards
@@ -160,7 +170,8 @@ def _arm(side: int, weight: int, hand: str) -> list:
     a, b, c = (np.array(point) for point in line)
     first, last = a + (b - a) * .45, b + (c - b) * .45
     if ahead:
-        out += _along([(*first, .053 + more), (*last, .046 + more)], plate)
+        out += _along([(*first, .053 + more), (*b, .050 + more),
+                       (*last, .046 + more)], plate)
     else:
         out += _upright([(x, y, z, w + more, w + more) for (x, y, z), w in
                          ((last, .046), (first, .053))], plate)
@@ -201,9 +212,8 @@ def _leg(side: int, weight: int) -> list:
     return out
 
 
-@lru_cache(maxsize=24)
-def figure(look: str = "", hand: str = "", slung: str = "",
-           hip: str = "") -> Hull:
+def parts(look: str = "", hand: str = "", slung: str = "",
+          hip: str = "") -> list:
     """The figure for what the log says: see ``PlayerLog.body``."""
     style, head, torso, arms, legs, pack = (look or "visor 2 2 2 2 0").split()
     torso, arms, pack = int(torso), int(arms), int(pack)
@@ -222,7 +232,13 @@ def figure(look: str = "", hand: str = "", slung: str = "",
     for item, side in zip(hip.split("|"), (1, -1)):
         if item:
             out += placed(gun(item), side * .235, .0, -.02, True)
-    return Hull(out)
+    return out
+
+
+@lru_cache(maxsize=24)
+def figure(look: str = "", hand: str = "", slung: str = "",
+           hip: str = "") -> Hull:
+    return Hull(parts(look, hand, slung, hip))
 
 
 @lru_cache(maxsize=16)
@@ -239,6 +255,7 @@ def _look(color: str) -> list:
 
 
 class BodyView(QQuickPaintedItem):
+    """Drawn flat, for computers where the solid model cannot be shown."""
     changed = Signal()
 
     def __init__(self, parent=None):
@@ -246,7 +263,7 @@ class BodyView(QQuickPaintedItem):
         self.setAntialiasing(True)
         self._injuries: list = []
         self._look = self._hand = self._slung = self._hip = ""
-        self._motion = True
+        self._motion, self._solid = True, False
         self._timer = QTimer(self)
         self._timer.setInterval(FRAME_MS)
         self._timer.timeout.connect(self.update)
@@ -255,7 +272,7 @@ class BodyView(QQuickPaintedItem):
         self._run()
 
     def _run(self) -> None:
-        if self.isVisible() and self._motion:
+        if self.isVisible() and self._motion and not self._solid:
             if not self._timer.isActive():
                 self._timer.start()
         else:
@@ -280,6 +297,9 @@ class BodyView(QQuickPaintedItem):
     hip = Property(str, *_property(str, "_hip"), notify=changed)
     motion = Property(bool, *_property(bool, "_motion"), notify=changed)
 
+    # A solid model stands on top of this: draw only the floor.
+    solid = Property(bool, *_property(bool, "_solid"), notify=changed)
+
     def _project(self, points: np.ndarray):
         x, y, z = points[:, 0], points[:, 1], points[:, 2]
         up = y * math.sin(TILT) + z * math.cos(TILT)
@@ -295,6 +315,8 @@ class BodyView(QQuickPaintedItem):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         now = time.monotonic()
         self._floor(painter)
+        if self._solid:
+            return
         tiers = {hurt["part"].casefold(): hurt["tier"]
                  for hurt in self._injuries}
         pulse = 0.5 + 0.5 * math.sin(now * 4) if self._motion else 1.0

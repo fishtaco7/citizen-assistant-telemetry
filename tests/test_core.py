@@ -781,5 +781,135 @@ class ScreenTests(unittest.TestCase):
         self.assertFalse(is_edge("DISPLAY1", 2560, 1440))
 
 
+
+class ModelTests(unittest.TestCase):
+    def test_solid_shapes_are_closed_and_look_outwards(self):
+        import numpy as np
+        from cockpit import bodyview, smooth
+        from cockpit.hulls import ENGINE, builder_for, fine
+        with fine():
+            shapes = [builder_for(name)() for name in
+                      ("RSI Salvation", "Anvil Hornet F7C", "Origin M80")]
+            shapes.append(bodyview.parts("visor 3 3 2 3 3", "s71:qs"))
+        for faces in shapes:
+            # The glow of an engine is only a disc.
+            points, normals, kind = smooth.triangles(
+                [face for face in faces if face[1] != ENGINE])
+            self.assertEqual(len(points), len(normals))
+            self.assertEqual(len(points), 3 * (len(kind) // 3))
+            self.assertTrue(np.isfinite(normals).all())
+            a, b, c = points[::3], points[1::3], points[2::3]
+            turn = np.cross(b - a, c - a)
+            # A closed surface: its faces' areas cancel out.
+            self.assertLess(np.abs(turn.sum(axis=0)).max(), .001)
+            self.assertGreater(np.einsum("ij,ij->i", a, np.cross(b, c)).sum(),
+                               0)
+
+    def test_an_outline_with_an_inward_corner_is_filled_once(self):
+        from cockpit.smooth import _ears
+        shape = [(0, 0, 0), (4, 0, 0), (4, 1, 0), (1, 1, 0), (1, 4, 0),
+                 (0, 4, 0)]
+        area = 0.0
+        for a, b, c in _ears(shape):
+            area += abs((b[0] - a[0]) * (c[1] - a[1])
+                        - (b[1] - a[1]) * (c[0] - a[0])) / 2
+        self.assertAlmostEqual(area, 7)
+
+    def test_a_stronger_shield_side_grows_and_the_rest_shrink(self):
+        from cockpit.shipview import shares
+        self.assertEqual(shares([1.0] * 4), [1.0] * 4)
+        front, back, left, right = shares([1.0, .7, .7, .7])
+        self.assertGreater(front, 1)
+        self.assertTrue(back == left == right < 1)
+        self.assertEqual(shares([0.0] * 4), [0.0] * 4)
+        self.assertEqual(shares([]), [])
+
+
+class FrameTests(unittest.TestCase):
+    def test_rate_needs_two_counts_of_the_same_monitor(self):
+        from cockpit.frames import FrameCounter
+        meter = FrameCounter()
+        counts = iter((100, 260, 5, 2 ** 32 - 50, 50))
+        meter.count = lambda _monitor: next(counts)
+        self.assertEqual(meter.rate("A", 10.0), 0)
+        self.assertEqual(meter.rate("A", 11.0), 160)
+        self.assertEqual(meter.rate("B", 12.0), 0)      # the game moved
+        self.assertEqual(meter.rate("", 13.0), 0)       # not in front
+        self.assertEqual(meter.rate("B", 14.0), 0)
+        self.assertEqual(meter.rate("B", 15.0), 100)    # the counter wraps
+
+
+class HaulingTests(unittest.TestCase):
+    def setUp(self):
+        from cockpit import hauling
+        self.h = hauling
+        market = hauling.demo_market()
+        self.found = hauling.routes(market["rows"], market["known"])
+
+    def test_a_run_is_limited_by_hold_stock_and_money(self):
+        gold = next(one for one in self.found if one["ware"] == "Gold")
+        self.assertEqual(self.h.run(gold, 96, 0)["load"], 96)
+        self.assertEqual(self.h.run(gold, 5000, 0)["load"], 412)
+        trip = self.h.run(gold, 96, 100_000)
+        self.assertEqual((trip["load"], trip["cost"]), (17, 17 * 5820))
+        self.assertEqual(trip["profit"], 17 * 690)
+        self.assertAlmostEqual(trip["time"], sum(trip["parts"].values()))
+        self.assertIsNone(self.h.run(gold, 96, 100))
+
+    def test_filters_and_order(self):
+        best = self.h.best
+        self.assertTrue(all(one["stock"] >= 200 for one in
+                            best(self.found, 200, only=("stock",))))
+        self.assertTrue(all(one["start"]["auto"] and one["stop"]["auto"]
+                            for one in best(self.found, 96, only=("auto",))))
+        self.assertFalse(any(one["heavy"] for one in
+                             best(self.found, 96, only=("light",))))
+        self.assertEqual([one["ware"] for one in
+                          best(self.found, 96, words="gold 18")], ["Gold"])
+        for sort, key, up in (("minute", "minute", False), ("fast", "time",
+                              True), ("cheap", "cost", True)):
+            values = [one[key] for one in best(self.found, 96, sort=sort)]
+            self.assertEqual(values, sorted(values, reverse=not up))
+
+    def test_contracts_and_the_newest_saved_prices(self):
+        found, day = self.h.load_contracts()
+        self.assertGreater(len(found), 250)
+        self.assertEqual(day, "2026-06-01")
+        nyx = self.h.pick(found, 96, "TRAINEE", nyx=True, fits=True)
+        self.assertTrue(nyx and all(job["scu"] <= 96 for job in nyx))
+        with tempfile.TemporaryDirectory() as folder:
+            own, other = Path(folder) / "a.json", Path(folder) / "b.json"
+            self.assertEqual(self.h.load_market(own, other), {})
+            own.write_text('{"fetched": 5, "rows": [{}]}')
+            other.write_text('{"fetched": 9, "rows": [{}, {}]}')
+            self.assertEqual(len(self.h.load_market(own, other)["rows"]), 2)
+            other.write_text("broken")
+            self.assertEqual(self.h.load_market(own, other)["fetched"], 5)
+
+
+class NotesTests(unittest.TestCase):
+    def test_saved_once_copied_and_never_over_a_broken_file(self):
+        from cockpit.notes import Notes
+        with tempfile.TemporaryDirectory() as folder:
+            own, other = Path(folder) / "n.txt", Path(folder) / "o.txt"
+            other.write_text("from the overlay", encoding="utf-8")
+            notes = Notes(True, None, own, other)
+            self.assertEqual(notes.text, "from the overlay")
+            notes.add("Größe → 5")
+            notes.save()
+            self.assertEqual(Notes(True, None, own, other).text,
+                             "from the overlay\nGröße → 5\n")
+            self.assertEqual(other.read_text(encoding="utf-8"),
+                             "from the overlay")
+            own.write_bytes(b"\xff\xfe\x00bad")
+            broken = Notes(True, None, own, other)
+            said = []
+            broken.failed.connect(said.append)
+            broken.add("x")
+            broken.save()
+            self.assertTrue(said)
+            self.assertEqual(own.read_bytes(), b"\xff\xfe\x00bad")
+
+
 if __name__ == "__main__":
     unittest.main()

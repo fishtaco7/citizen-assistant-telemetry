@@ -19,7 +19,7 @@ Rectangle {
         Item {
             id: page
             anchors { top: header.bottom; bottom: foot.top; left: parent.left; right: parent.right; margins: 14; topMargin: 4; bottomMargin: 6 }
-            Loader { anchors.fill: parent; source: ({ flight: "FlightTab.qml", foot: "FootTab.qml", mfd: "MfdTab.qml", mining: "MiningTab.qml", blueprints: "BlueprintsTab.qml", keys: "KeysTab.qml" })[Bridge.tab] }
+            Loader { anchors.fill: parent; source: ({ flight: "FlightTab.qml", foot: "FootTab.qml", mfd: "MfdTab.qml", mining: "MiningTab.qml", blueprints: "BlueprintsTab.qml", keys: "KeysTab.qml", hauling: "HaulingTab.qml", notes: "NotesTab.qml" })[Bridge.tab] }
         }
         RowLayout {
             id: foot
@@ -42,7 +42,7 @@ Rectangle {
                 Rectangle { required property string modelData; readonly property color tone: F.lamp(Bridge.vehicle.annunciators?.[modelData]); Layout.preferredWidth: 70; Layout.preferredHeight: 28; radius: 4; color: Qt.alpha(tone, 0.14); border { width: 1; color: Qt.alpha(tone, 0.7) }
                     Label { anchors.centerIn: parent; text: modelData.toUpperCase(); size: 15; color: parent.tone } } }
             Item { Layout.fillWidth: true }
-            Repeater { model: [["", F.word(Bridge.actor.state?.operator_mode, "ACTOR_OPERATOR_MODE_")], ["FPS", F.num(Bridge.game.debug?.fps)], ["PING", F.num(Bridge.game.debug?.network?.ping_ms)], ["SERVER", F.num(Bridge.game.debug?.server?.fps)]]
+            Repeater { model: [["", F.word(Bridge.actor.state?.operator_mode, "ACTOR_OPERATOR_MODE_")], ["FPS", F.num(Bridge.fps || Bridge.game.debug?.fps)], ["PING", F.num(Bridge.game.debug?.network?.ping_ms)], ["SERVER FPS", F.num(Bridge.game.debug?.server?.fps)]]
                 Label { required property var modelData; visible: modelData[1] !== "" && modelData[1] !== "—"; text: modelData.join(" ").trim(); size: 17; color: "#8294a6"; Layout.leftMargin: 14 } }
             Label { id: time; size: 20; Layout.leftMargin: 20; Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: time.text = Qt.formatTime(new Date(), Bridge.settings.clock_24h ? "HH:mm" : "h:mm AP") } }
         }

@@ -34,8 +34,8 @@ Typing in a search box does borrow the keyboard until you leave the box.
 
 ## Tabs
 
-- **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, controls,
-  active contracts when you have any, and power management, which is always there.
+- **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, the
+  speed limiter, active contracts when you have any, and power management, which is always there.
 - **On Foot**: health, oxygen, food, water, air, your weapons and injuries on
   a turning figure, active contracts, an event log, suit buttons and emotes.
 - **MFD**: four displays. The arrows turn each one to another page, and the app
@@ -43,9 +43,13 @@ Typing in a search box does borrow the keyboard until you leave the box.
 - **Mining**: the ore you scanned and what is in it, whether your laser can break
   the rock, every scan number with a search and stars for your targets, where to
   mine each ore, and the ore on board with its quality.
+- **Hauling**: the best trade routes for your hold and your money, with cost, profit,
+  stock and time, and cargo contracts by rank.
 - **Blueprints**: search by blueprint, contract or material, see every contract that
   awards it, and work out the stats for the quality of your materials. **HAVE**
   marks come from the overlay, which has to run to record new ones.
+- **Notes**: a page of your own notes, saved while you type, with buttons that add the
+  time or where you are.
 - **Keybinds**: your own bindings, read from the game's settings file, and 15
   buttons you can choose with the star.
 
@@ -111,7 +115,40 @@ view, and the box must be set again if the display moves on screen.
 **POWER OUTPUT** is the pair of numbers under OUTPUT on the Power Management display,
 like 3 / 38. It fills the **AVAILABLE** strip: how many pips no system is using.
 
+## Speed limiter
+
+The game lets an app switch the limiter on and off and move it one step up or down,
+but doesn't report where the limit is. The slider therefore springs back to the middle:
+every notch it passes sends one step. Your ship's own display shows the number.
+
+## Hauling
+
+Prices and stock come from UEX, where players report them, and are fetched again when
+they are over an hour old and the tab is open. **REFRESH** fetches them now. If the
+overlay has newer prices saved, the app starts with those. The time of a run is an
+estimate for a typical freighter. Always check the terminal before you buy.
+
+The contracts aren't live: they are a list that players saved, from the
+[SCHaulingPlanner](https://github.com/FSCSOFT-Official/SCHaulingPlanner) project (MIT
+licence), and the Nyx I hauling contracts from the game's files.
+
+## Notes
+
+Tap the page and type on your keyboard. The keyboard goes to the notes until you tap
+**DONE TYPING** or press Esc. On the first start the app copies the overlay's notes;
+after that the two are separate, and the overlay's file is never changed.
+
+## Frames per second
+
+**FPS** counts the pictures Windows sends to the monitor the game is on, so generated
+frames are included. It is read from Windows, not from the game. When the game isn't
+the active window, you see the game's own number, which leaves generated frames out.
+**SERVER FPS** and the game's own number need **Game Telemetry Debug Info**.
+
 ## Shield sides
+
+The bubble around your ship shows the shields. A side that is stronger than the others
+is drawn bigger, and the others get smaller.
 
 Touch the front, back, left or right wall of the ring to move shields there. The
 game has no app command for this, so it presses your in-game key. Set a keyboard
@@ -141,6 +178,8 @@ also looks once each time it starts, and never installs anything without your ta
 - The passphrase is stored encrypted for your Windows account.
 - The Mining tab downloads ore locations from scminer.rocks. That site sees a
   normal web request, with nothing from your game in it.
+- The Hauling tab asks api.uexcorp.uk for prices and GitHub for the contract list.
+  Neither gets anything about you or your game.
 - Looking for an update asks GitHub for the version number, and sends nothing about
   you or your game.
 - If you turn on screen reading, only the boxes you drew are read, and the
@@ -164,10 +203,12 @@ Using them is your decision. To stay strictly within the licence, leave all thre
 
 - The telemetry doesn't report rocks, weapons, injuries by limb or power levels, so
   they come from the log file or your screen.
-- The game doesn't name its shield sides. The order used here is front, back, left,
-  right, and only left has been confirmed by other players.
-- The 3D ships, armour and guns are simple shapes made for this app, not the game's
+- The game reports a shield side as 100% at most. A side with extra shields shows as
+  bigger because the others drop, not as more than 100%.
+- The 3D ships, armour and guns are shapes made for this app, not the game's
   own models. Fourteen ships have a shape of their own; the rest are drawn by type.
+- The solid models need a graphics card and the PySide6-Addons package. Without them you
+  get the older flat drawing.
 - The figure follows the log file: the weight of each armour piece, the kind of
   helmet, backpack and gun, and the scope, suppressor and light on a gun. Colours and
   exact armour sets are not shown.

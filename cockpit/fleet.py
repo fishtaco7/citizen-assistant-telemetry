@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import hulls
 from .hulls import (ACCENT, GLASS, HULL, _both, _engine, _loft, _plate, _wing)
 
 
@@ -17,6 +18,9 @@ def _guns(x, z, front, back, radius=.016):
 
 def _drum(x, y, z, radius, half):
     """An upright eight-sided tank."""
+    if hulls._fine:
+        return _plate([(x + radius * np.sin(a), y + radius * np.cos(a), z)
+                       for a in np.arange(24) * np.pi / 12], half, ACCENT)
     c = radius * .41
     return _plate([(x + c, y + radius, z), (x + radius, y + c, z),
                    (x + radius, y - c, z), (x + c, y - radius, z),

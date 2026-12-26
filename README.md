@@ -142,14 +142,30 @@ also looks once each time it starts, and never installs anything without your ta
   pictures are not kept.
 - Settings are in `Citizen Assistant Telemetry` in your AppData folder.
 
+## Star Citizen's rules
+
+CIG's telemetry licence allows free apps like this to show the telemetry and to send
+its documented commands when you tap. These parts are outside that licence, and CIG
+has not said whether they are allowed:
+
+- **Key presses** for power and shield sides. Off until you turn them on.
+- **Screen reading.** Off until you draw a box.
+- **Reading the game's log file** for weapons, armour, injuries and contracts. The
+  file is only read. On by default; turn it off in **SETTINGS**.
+
+Using them is your decision. To stay strictly within the licence, leave all three off.
+
 ## Limits
 
 - The telemetry doesn't report rocks, weapons, injuries by limb or power levels, so
   they come from the log file or your screen.
 - The game doesn't name its shield sides. The order used here is front, back, left,
   right, and only left has been confirmed by other players.
-- The 3D ships are simple shapes made for this app, not the game's own models.
-  Twelve ships have a shape of their own; the rest are drawn by type.
+- The 3D ships, armour and guns are simple shapes made for this app, not the game's
+  own models. Fourteen ships have a shape of their own; the rest are drawn by type.
+- The figure follows the log file: the weight of each armour piece, the kind of
+  helmet, backpack and gun, and the scope, suppressor and light on a gun. Colours and
+  exact armour sets are not shown.
 - The game sends one missile light. This app takes amber as a lock and red as an
   incoming missile. That reading has not been confirmed in flight.
 - CIG can change the telemetry in any patch.

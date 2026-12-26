@@ -15,7 +15,9 @@ from cockpit import mininginfo, rules
 from cockpit.alerts import ALERTS, KEYS, RATE, AlertBoard, active, make_tone
 from cockpit.blueprints import BlueprintBook
 from cockpit.cargo import group_lines, parse as parse_ore
+from cockpit.bodyview import figure
 from cockpit.fleet import SHIPS
+from cockpit.gear import SHAPES, kind_of_gun
 from cockpit import alerts, contracts, updater
 from cockpit.contracts import PayWatch
 from cockpit.gamelog import LogReader, PlayerLog, item_name, merge
@@ -208,7 +210,8 @@ class FleetTests(unittest.TestCase):
         names = ("Origin 125a", "MISC Prospector", "MISC Starlancer TAC",
                  "Drake Cutlass Red", "Origin M80", "Anvil Hornet F7C",
                  "ARGO MOLE", "RSI Perseus", "RSI Salvation",
-                 "Drake Ironclad Assault", "Gatac Railen", "Anvil Liberator")
+                 "Drake Ironclad Assault", "Gatac Railen", "Anvil Liberator",
+                 "Aegis Avenger Titan", "RSI Ursa Medivac")
         shapes = {id(hull_for(name)) for name in names}
         self.assertEqual(len(shapes), len(SHIPS))
         for name in names:
@@ -529,13 +532,49 @@ class GameLogTests(unittest.TestCase):
         self.assertEqual(said[0][1:], ('Drew S71 "Purgatory Camo" Rifle',
                                        "gear"))
         me = log.personal(0)
-        self.assertEqual(me["holding"], "long")
+        self.assertEqual(me["body"]["hand"], "s71:")
         self.assertTrue(me["slots"][1]["drawn"])
         self.assertTrue(log.feed(item(*self.RIFLE, "wep_stocked_3")))
         self.assertEqual(log.personal(0)["hand"], "")
         log.feed(item(*self.RIFLE, "weapon_attach_hand_right"))
         log.feed(item("grin_multitool_01", 8, "weapon_attach_hand_right"))
         self.assertEqual(log.personal(0)["slots"][1]["name"], "")
+
+    def test_the_figure_wears_and_holds_what_the_log_says(self):
+        log = PlayerLog()
+        self.assertEqual(log.personal(0)["body"]["look"], "")
+        for code, number, port in (
+                ("rsi_odyssey_undersuit_helmet_01_01_01", 1, "Armor_Helmet"),
+                ("cds_armor_heavy_core_02_01_xenothreat", 2, "Armor_Torso"),
+                ("cds_combat_light_legs_04_01_xenothreat", 3, "Armor_Legs"),
+                ("behr_sniper_ballistic_01_tint01", 4, "wep_stocked_2"),
+                ("nvtc_optics_tsco_x4_s2_LAMP", 5, "optics_attach"),
+                (*self.RIFLE, "wep_stocked_3"),
+                ("arma_barrel_supp_s2_02", 6, "barrel_attach")):
+            log.feed(item(code, number, port))
+        self.assertEqual(log.personal(0)["body"],
+                         {"look": "bubble 1 3 0 1 0", "hand": "",
+                          "slung": "p6:s|s71:q", "hip": "|"})
+        # Attachments stay with their gun; a held helmet is off the head.
+        log.feed(item(*self.RIFLE, "weapon_attach_hand_right"))
+        body = log.personal(0)["body"]
+        self.assertEqual((body["hand"], body["slung"]), ("s71:q", "p6:s|"))
+        log.feed(item("rsi_odyssey_undersuit_helmet_01_01_01", 1,
+                      "weapon_attach_hand_right"))
+        body = log.personal(0)["body"]
+        self.assertEqual((body["hand"], body["look"]),
+                         ("helmet:", "bare 0 3 0 1 0"))
+
+    def test_every_gun_and_armour_weight_can_be_drawn(self):
+        for kind in SHAPES:
+            figure("visor 1 1 1 1 1", f"{kind}:cdqsu", f"{kind}:|{kind}:q")
+        faces = [len(figure(f"visor {n} {n} {n} {n} {n}").materials)
+                 for n in range(5)]
+        self.assertEqual(faces, sorted(faces))
+        self.assertEqual([kind_of_gun(code) for code in (
+            "ksar_shotgun_energy_01", "crlf_medgun_01_red01", "Drink_bottle",
+            "volt_smg_energy_01", "asad_rifle_energy_01", "")],
+            ["shotgun", "medgun", "item", "smg", "rifle", ""])
 
     def test_a_new_body_has_no_injuries_and_no_weapons(self):
         log = PlayerLog()

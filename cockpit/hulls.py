@@ -69,6 +69,33 @@ def _plate(outline, thickness, material=HULL):
     return faces
 
 
+def _wing(stations, material=HULL):
+    """A thick wing that can melt into the body, through stations
+    (x, front edge, back edge, z, half thickness), from root to tip."""
+    loops = []
+    for x, front, back, z, thick in stations:
+        deep = front - back
+        loops.append([(x, front, z), (x, front - .3 * deep, z + thick),
+                      (x, front - .75 * deep, z + .75 * thick), (x, back, z),
+                      (x, front - .75 * deep, z - .5 * thick),
+                      (x, front - .3 * deep, z - .6 * thick)])
+    faces = [loops[0], loops[-1]]
+    for one, two in zip(loops, loops[1:]):
+        faces += [[one[i], one[(i + 1) % 6], two[(i + 1) % 6], two[i]]
+                  for i in range(6)]
+    middles = [np.mean(loop, axis=0) for loop in loops]
+    out = []
+    for number, face in enumerate(faces):
+        part = (number - 2) // 6
+        middle = ((middles[part] + middles[part + 1]) / 2 if number > 1
+                  else np.mean(middles, axis=0))
+        a, b, c = (np.asarray(face[i]) for i in range(3))
+        outward = np.dot(np.cross(b - a, c - a),
+                         np.mean(face, axis=0) - middle)
+        out.append((face if outward > 0 else face[::-1], material))
+    return out
+
+
 def _engine(x, y, z, radius, length=0.3):
     out = _loft([(y, z, radius * .8, radius * .8),
                  (y + length * .3, z, radius, radius),

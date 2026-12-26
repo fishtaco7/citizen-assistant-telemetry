@@ -58,7 +58,7 @@ def _looks(health: float) -> dict:
             fill = QColor(*(int(min(255, part)) for part in tone), 236)
             edge = QColor(*(int(min(255, part * 1.15 + 20)) for part in base),
                           int(60 + 110 * shine))
-            looks[material].append((QPen(edge, 1.1), QBrush(fill)))
+            looks[material].append((QPen(edge, 1), QBrush(fill)))
     return looks
 
 

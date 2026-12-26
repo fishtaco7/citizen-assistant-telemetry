@@ -14,12 +14,15 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+from .gear import kind_of_gun, mod_of, weight_of
+
 DATA = Path(__file__).with_name("data") / "handheld.json"
 SLOTS = (("wep_stocked_2", "BACK 1"), ("wep_stocked_3", "BACK 2"),
          ("wep_sidearm", "SIDEARM"), ("utility_attach_1", "UTILITY 1"),
          ("utility_attach_2", "UTILITY 2"))
 HAND = "weapon_attach_hand_right"
-LONG = re.compile(r"_(rifle|sniper|shotgun|smg|lmg|hmg|g?launcher|tractor)_")
+ARMOR = ("Armor_Helmet", "Armor_Torso", "Armor_Arms", "Armor_Legs", "backpack")
+MOUNTS = ("optics_attach", "barrel_attach", "underbarrel_attach")
 USED_UP = re.compile(r"consumable|^drink|^food", re.I)
 USED_UP_SECONDS = 20                # a used MedPen is never reported as gone
 FRESH_SECONDS = 600
@@ -76,6 +79,9 @@ class PlayerLog:
 
     def __init__(self):
         self.items: dict[str, tuple[str, str]] = {}     # port -> code, id
+        self.worn: dict[str, tuple[str, str]] = {}      # the same for armour
+        self.mods: dict[str, dict[str, str]] = {}       # gun id -> its parts
+        self._gun = ""              # the gun that the next parts belong to
         self.held_since = 0.0
         self.injuries: dict[str, dict] = {}
         self.contracts: dict[str, dict] = {}
@@ -133,13 +139,24 @@ class PlayerLog:
             return []
         code, number, port = found.groups()
         if port == "Body_ItemPort":     # a new body: everything is put on anew
-            self.items.clear()
-            self.injuries.clear()
+            for known in (self.items, self.worn, self.mods, self.injuries):
+                known.clear()
+            return []
+        if port in ARMOR:
+            self.worn[port] = (code, number)
+            return []
+        if port in MOUNTS:          # listed right after the gun they are on
+            if self._gun:
+                self.mods.setdefault(self._gun, {})[port] = mod_of(code)
             return []
         if code == "Default" or port not in (HAND, *dict(SLOTS)):
             return []
+        self._gun = number
         events = []
         if port == HAND:
+            # A helmet in the hand is no longer on the head.
+            self.worn = {place: item for place, item in self.worn.items()
+                         if item[1] != number}
             # What was held and never put back has been dropped.
             before = self.items.get(HAND)
             if before and before[1] != number:
@@ -166,13 +183,34 @@ class PlayerLog:
         slots = [{"slot": label, "code": self.items.get(port, ("", ""))[0]}
                  for port, label in SLOTS]
         return {"hand": item_name(held) if held else "",
-                "holding": "" if not held else
-                "long" if LONG.search(held) else "short",
+                "body": self.body(held),
                 "slots": [{"slot": slot["slot"], "name":
                            item_name(slot["code"]) if slot["code"] else "",
                            "drawn": bool(held) and slot["code"] == held}
                           for slot in slots],
                 "injuries": list(self.injuries.values())}
+
+    def body(self, held: str) -> dict:
+        """What the hologram shows, as plain words: the kind of helmet and
+        the weight of each armour piece; every gun with its attachments."""
+        look = ""
+        if self.worn:
+            codes = [self.worn.get(port, ("", ""))[0] for port in ARMOR]
+            helmet = codes[0].casefold()
+            style = ("bare" if weight_of(helmet) == "0" or helmet == "default"
+                     else "bubble" if "undersuit" in helmet else "visor")
+            look = " ".join([style, *map(weight_of, codes)])
+
+        def shape(port: str) -> str:
+            code, number = self.items.get(port, ("", ""))
+            if not code or (port != HAND and held
+                            and number == self.items[HAND][1]):
+                return ""
+            mods = "".join(sorted(self.mods.get(number, {}).values()))
+            return f"{kind_of_gun(code)}:{mods}"
+        return {"look": look, "hand": shape(HAND) if held else "",
+                "slung": f"{shape('wep_stocked_2')}|{shape('wep_stocked_3')}",
+                "hip": f"{shape('wep_sidearm')}|{shape('utility_attach_1')}"}
 
     # -- notices -------------------------------------------------------
     def _notice(self, line: str) -> list[tuple[float, str, str]]:
@@ -312,7 +350,14 @@ def demo_lines() -> list[str]:
 
     return [
         kind(841, "m1", DEMO_CONTRACTS[0]), kind(421, "m2", DEMO_CONTRACTS[1]),
+        item(900, "rrs_specialist_heavy_helmet_04_04_01", 6, "Armor_Helmet"),
+        item(900, "cds_armor_heavy_core_02_01_xenothreat", 7, "Armor_Torso"),
+        item(900, "cds_combat_medium_arms_03_03_xenothreat", 8, "Armor_Arms"),
+        item(900, "cds_armor_heavy_legs_02_04_xenothreat", 9, "Armor_Legs"),
+        item(900, "rrs_combat_heavy_backpack_01_03_01", 10, "backpack"),
         item(900, "gmni_rifle_ballistic_01_mr01", 1, "wep_stocked_3"),
+        item(900, "nvtc_optics_tsco_x4_s2", 11, "optics_attach"),
+        item(900, "arma_barrel_supp_s2_02", 12, "barrel_attach"),
         item(900, "ksar_shotgun_energy_01", 2, "wep_stocked_2"),
         item(900, "klwe_pistol_energy_01", 3, "wep_sidearm"),
         item(900, "grin_multitool_01", 4, "utility_attach_1"),

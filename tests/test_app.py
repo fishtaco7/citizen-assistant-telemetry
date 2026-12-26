@@ -352,8 +352,10 @@ class AppTests(unittest.TestCase):
         self.bridge.setTab("foot")
         QTest.qWait(150)
         body = self.item("body")
-        self.assertEqual((body.property("holding"), body.property("back")),
-                         ("long", 1))
+        self.assertEqual([body.property(name) for name in
+                          ("look", "hand", "slung", "hip")],
+                         ["visor 3 3 2 3 3", "s71:qs", "shotgun:|",
+                          "pistol:|multitool:"])
         self.assertEqual(self.bridge.personal["hand"],
                          'S71 "Purgatory Camo" Rifle')
         self.assertEqual(len(body.property("injuries")), 1)

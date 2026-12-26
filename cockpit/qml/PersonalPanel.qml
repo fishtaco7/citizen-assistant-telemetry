@@ -28,9 +28,8 @@ Panel {
         id: hologram
         objectName: "body"
         anchors { left: parent.left; leftMargin: 300; right: parent.right; top: where.bottom; bottom: vitals.top; bottomMargin: 4 }
-        injuries: panel.me.injuries; holding: panel.me.holding; motion: Bridge.settings.ship_motion
-        back: panel.me.slots.slice(0, 2).filter(s => s.name && !s.drawn).length
-        sidearm: panel.me.slots[2].name !== "" && !panel.me.slots[2].drawn
+        injuries: panel.me.injuries; motion: Bridge.settings.ship_motion
+        look: panel.me.body.look; hand: panel.me.body.hand; slung: panel.me.body.slung; hip: panel.me.body.hip
     }
     Column {
         anchors { right: parent.right; bottom: vitals.top; bottomMargin: 10 } spacing: 6

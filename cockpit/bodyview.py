@@ -1,4 +1,4 @@
-"""The hologram of you: a suited figure with your weapons and injuries.
+"""The hologram of you: your armour, your weapons and your injuries.
 
 An original shape built from simple parts, like the ships.
 """
@@ -14,6 +14,8 @@ from PySide6.QtGui import (QBrush, QColor, QPainter, QPen, QPolygonF,
                            QRadialGradient)
 from PySide6.QtQuick import QQuickPaintedItem
 
+from .gear import (GUN, HEAD, LEFT_ARM, LEFT_LEG, LONG, PLATE, RIGHT_ARM,
+                   RIGHT_LEG, SUIT, TORSO, gun, placed)
 from .hulls import ACCENT, GLASS, Hull, _loft
 
 FRAME_MS = 120                      # it turns slowly
@@ -21,9 +23,7 @@ TILT = math.radians(14)
 DISTANCE = 6.0
 LIGHT = np.array([-0.45, -0.62, 0.64])
 SHADES = 20
-GUN = 5
 PARTS = ("head", "torso", "left arm", "right arm", "left leg", "right leg")
-SUIT = 10                           # material of the first part above
 TIERS = {1: "#f0404a", 2: "#ff8a2a", 3: "#ffc83a"}      # 1 is the worst
 
 
@@ -48,77 +48,180 @@ def _along(sections, material):
              what) for face, what in faces]
 
 
-def _long_gun(x, y, z, upright=False):
-    out = _loft([(-.26, -.02, .022, .05), (-.08, .0, .024, .04),
-                 (.16, .0, .024, .035), (.18, .0, .012, .012),
-                 (.42, .0, .012, .012)], GUN)
-    out += _loft([(-.02, -.10, .016, .05), (.04, -.09, .016, .05)], GUN)
-    if upright:                     # slung on the back, muzzle up
-        out = [([(a, -c, b) for a, b, c in face], what) for face, what in out]
-    return [([(a + x, b + y, c + z) for a, b, c in face], what)
-            for face, what in out]
+def _head(style: str, weight: int) -> list:
+    if style == "bare":
+        return _upright([(0, 0, .70, .055, .055), (0, .01, .75, .065, .08),
+                         (0, .01, .84, .085, .10), (0, .0, .93, .08, .095),
+                         (0, .0, .98, .04, .05)], SUIT + HEAD)
+    grow = 1 + .04 * weight
+    out = _upright([(0, 0, .70, .06, .06), (0, .01, .76, .10 * grow, .11),
+                    (0, .01, .88, .125 * grow, .14), (0, .0, .97, .095 * grow,
+                                                      .11),
+                    (0, .0, 1.01, .04, .05)],
+                   (PLATE if weight else SUIT) + HEAD)
+    if style == "bubble":           # an undersuit helmet is nearly all glass
+        return out + _upright([(0, .09, .765, .07, .04), (0, .10, .80, .10,
+                                                          .055),
+                               (0, .10, .89, .108, .06), (0, .07, .965, .07,
+                                                          .045)], GLASS)
+    if weight < 3:
+        return out + _upright([(0, .105, .79, .07, .035),
+                               (0, .12, .87, .098, .045),
+                               (0, .10, .93, .07, .03)], GLASS)
+    # Heavy: a narrow visor over a strong jaw, and a ridge on top.
+    out += _upright([(0, .115, .84, .098, .04), (0, .125, .87, .105, .045),
+                     (0, .115, .905, .095, .04)], GLASS)
+    out += _upright([(0, .10, .725, .05, .045), (0, .115, .78, .075, .055),
+                     (0, .115, .825, .07, .05)], ACCENT)
+    return out + _upright([(0, -.01, .98, .022, .10), (0, -.01, 1.03, .015,
+                                                       .07)], ACCENT)
 
 
-@lru_cache(maxsize=16)
-def figure(holding: str, back: int, sidearm: bool) -> Hull:
-    head, torso, left_arm, right_arm, left_leg, right_leg = (
-        SUIT + i for i in range(6))
-    out = _upright([(0, 0, .70, .06, .06), (0, .01, .76, .10, .11),
-                    (0, .01, .88, .125, .14), (0, .0, .97, .095, .11),
-                    (0, .0, 1.01, .04, .05)], head)
-    out += _upright([(0, .105, .78, .07, .03), (0, .12, .87, .095, .045),
-                     (0, .09, .94, .06, .03)], GLASS)
-    out += _upright([(0, 0, -.03, .15, .11), (0, 0, .10, .165, .12),
-                     (0, 0, .22, .145, .11), (0, .01, .44, .20, .14),
-                     (0, 0, .62, .225, .14), (0, 0, .71, .09, .08)], torso)
-    out += _upright([(0, .10, .36, .11, .05), (0, .12, .50, .15, .06),
-                     (0, .10, .62, .12, .045)], torso)
-    out += _upright([(0, -.19, .26, .12, .06), (0, -.20, .44, .14, .08),
-                     (0, -.18, .64, .11, .06)], ACCENT)
-    for side, arm, leg in ((-1, left_arm, left_leg), (1, right_arm,
-                                                      right_leg)):
-        out += _upright([(side * .29, 0, .54, .085, .095),
-                         (side * .28, 0, .64, .095, .105),
-                         (side * .25, 0, .70, .05, .07)], arm)
-        out += _upright([(side * .345, -.02, .30, .055, .06),
-                         (side * .30, 0, .58, .07, .075)], arm)
-        if holding == "long":
-            reach, hand = (.42, .06) if side < 0 else (.24, .10)
-            out += _along([(side * .345, -.05, .30, .058),
-                           (side * .24, .12, .31, .055),
-                           (hand, reach, .34, .045)], arm)
-        elif holding and side > 0:
-            out += _along([(.345, -.05, .30, .058), (.32, .14, .31, .055),
-                           (.27, .34, .34, .045)], arm)
-        else:
-            out += _upright([(side * .345, .05, -.02, .045, .05),
-                             (side * .355, .03, .06, .05, .055),
-                             (side * .345, -.02, .32, .058, .062)], arm)
-        out += _upright([(side * .125, .01, -.46, .075, .08),
-                         (side * .11, 0, -.20, .10, .105),
-                         (side * .10, 0, .02, .095, .10)], leg)
-        out += _upright([(side * .125, .05, -.50, .07, .05),
-                         (side * .125, .06, -.44, .075, .06),
-                         (side * .125, .05, -.38, .065, .05)], leg)
-        out += _upright([(side * .135, -.01, -.88, .058, .062),
-                         (side * .13, -.02, -.66, .078, .085),
-                         (side * .125, .0, -.46, .068, .072)], leg)
-        out += _along([(side * .135, -.09, -.94, .062),
-                       (side * .137, .08, -.94, .065),
-                       (side * .14, .18, -.965, .04)], leg)
-    if holding == "long":
-        out += _long_gun(.09, .26, .36)
-    elif holding:
-        out += [([(a + .26, b + .42, c + .37) for a, b, c in face], what)
-                for face, what in _loft([(-.06, 0, .018, .035),
-                                         (.14, 0, .016, .028)], GUN)
-                + _loft([(-.05, -.07, .016, .045), (.0, -.06, .016, .045)],
-                        GUN)]
-    for i in range(back):
-        out += _long_gun((-.10, .10)[i], -.31, .42, True)
-    if sidearm:
-        out += _upright([(.225, .02, -.24, .022, .045),
-                         (.23, .02, -.06, .026, .055)], GUN)
+def _torso(weight: int) -> list:
+    out = _upright([(0, 0, -.03, .145, .105), (0, 0, .10, .155, .11),
+                    (0, 0, .22, .138, .105), (0, .01, .44, .19, .13),
+                    (0, 0, .62, .21, .13), (0, 0, .71, .09, .08)],
+                   SUIT + TORSO)
+    if not weight:                  # only the straps of the undersuit
+        for x in (-.10, .10):
+            out += _upright([(x, .09, .30, .018, .05), (x, .09, .60, .018,
+                                                        .05)], ACCENT)
+        return out
+    plate, more = PLATE + TORSO, .014 * weight
+    out += _upright([(0, .09, .34, .10 + more, .05 + more),
+                     (0, .11, .48, .145 + more, .06 + more),
+                     (0, .09, .63, .11 + more, .045 + more)], plate)
+    out += _upright([(0, -.08, .34, .11 + more, .05), (0, -.09, .60, .15
+                                                       + more, .05)], plate)
+    if weight > 1:                  # belly plates and a belt
+        out += _upright([(0, .07, .14, .09 + more, .05), (0, .08, .30, .10
+                                                          + more, .05)], plate)
+        out += _upright([(0, 0, .02, .165 + more / 2, .125),
+                         (0, 0, .09, .165 + more / 2, .125)], ACCENT)
+    if weight > 2:                  # a high collar and pouches
+        out += _upright([(0, -.01, .62, .17, .14), (0, -.01, .74, .15, .13)],
+                        plate)
+        for x in (-.13, 0, .13):
+            out += _upright([(x, .14, .03, .04, .035), (x, .14, .12, .04,
+                                                        .035)], ACCENT)
+    return out
+
+
+def _pack(weight: int) -> list:
+    if not weight:                  # the small life support of a suit
+        return _upright([(0, -.13, .34, .07, .035), (0, -.13, .56, .08, .035)],
+                        ACCENT)
+    wide, deep = .11 + .02 * weight, .045 + .02 * weight
+    out = _upright([(0, -.13 - deep, .20 - .03 * weight, wide * .85, deep * .8),
+                    (0, -.13 - deep, .30, wide, deep),
+                    (0, -.13 - deep, .60, wide, deep),
+                    (0, -.12 - deep, .68, wide * .8, deep * .7)], ACCENT)
+    if weight > 2:                  # side pods and a roll on top
+        for x in (-wide - .035, wide + .035):
+            out += _upright([(x, -.14 - deep, .24, .035, deep * .7),
+                             (x, -.14 - deep, .52, .035, deep * .7)],
+                            PLATE + TORSO)
+        out += _upright([(0, -.13 - deep, .69, wide, .05),
+                         (0, -.13 - deep, .76, wide, .05)], PLATE + TORSO)
+    return out
+
+
+def _arm(side: int, weight: int, hand: str) -> list:
+    part = LEFT_ARM if side < 0 else RIGHT_ARM
+    suit, plate = SUIT + part, PLATE + part
+    out = _upright([(side * .335, -.02, .30, .053, .058),
+                    (side * .30, 0, .58, .065, .07),
+                    (side * .25, 0, .70, .05, .06)], suit)
+    if hand in LONG:
+        reach, palm = (.42, .06) if side < 0 else (.24, .10)
+        line = [(side * .345, -.05, .30), (side * .24, .12, .31),
+                (palm, reach, .34)]
+    elif hand and side > 0:
+        line = [(.345, -.05, .30), (.32, .14, .31), (.27, .34, .34)]
+    else:
+        line = [(side * .345, -.02, .32), (side * .355, .03, .06),
+                (side * .345, .05, -.02)]
+    ahead = bool(hand) and (hand in LONG or side > 0)
+    if ahead:
+        out += _along([(*line[0], .054), (*line[1], .050), (*line[2], .042)],
+                      suit)
+    else:
+        out += _upright([(x, y, z, w, w + .004) for (x, y, z), w in
+                         zip(line[::-1], (.044, .048, .056))], suit)
+    if not weight:
+        return out
+    big = .075 + .016 * weight      # shoulder guards
+    out += _upright([(side * (.285 + .008 * weight), 0, .66 - big, big, big
+                      + .012),
+                     (side * (.28 + .008 * weight), 0, .66, big, big + .012),
+                     (side * .25, 0, .69 + .012 * weight, big * .6, big * .7)],
+                    plate)
+    more = .008 + .006 * weight     # forearm guards, along the forearm
+    a, b, c = (np.array(point) for point in line)
+    first, last = a + (b - a) * .45, b + (c - b) * .45
+    if ahead:
+        out += _along([(*first, .053 + more), (*last, .046 + more)], plate)
+    else:
+        out += _upright([(x, y, z, w + more, w + more) for (x, y, z), w in
+                         ((last, .046), (first, .053))], plate)
+    if weight > 1:                  # elbows
+        out += _upright([(side * .34, -.05, .27, .045, .05),
+                         (side * .34, -.05, .35, .045, .05)], ACCENT)
+    return out
+
+
+def _leg(side: int, weight: int) -> list:
+    part = LEFT_LEG if side < 0 else RIGHT_LEG
+    suit, plate = SUIT + part, PLATE + part
+    out = _upright([(side * .125, .01, -.46, .070, .075),
+                    (side * .11, 0, -.20, .092, .098),
+                    (side * .10, 0, .02, .09, .095)], suit)
+    out += _upright([(side * .135, -.01, -.88, .054, .058),
+                     (side * .13, -.02, -.66, .072, .080),
+                     (side * .125, .0, -.46, .064, .068)], suit)
+    out += _along([(side * .135, -.09, -.94, .062),
+                   (side * .137, .08, -.94, .065),
+                   (side * .14, .18, -.965, .04)], suit)
+    if not weight:
+        return out
+    more = .010 * weight
+    out += _upright([(side * .125, .05, -.51, .062 + more, .05),
+                     (side * .125, .065, -.44, .070 + more, .06),
+                     (side * .125, .05, -.37, .058 + more, .05)], ACCENT)
+    out += _upright([(side * .137, .0, -.84, .058 + more, .062 + more),
+                     (side * .132, -.01, -.66, .074 + more, .082 + more),
+                     (side * .127, .01, -.54, .062 + more, .068 + more)],
+                    plate)
+    out += _upright([(side * .125, .035, -.34, .070 + more, .065 + more),
+                     (side * .113, .03, -.08, .082 + more, .080 + more)],
+                    plate)
+    if weight > 2:                  # hip guards
+        out += _upright([(side * .215, 0, -.20, .025, .085),
+                         (side * .205, 0, .0, .03, .095)], plate)
+    return out
+
+
+@lru_cache(maxsize=24)
+def figure(look: str = "", hand: str = "", slung: str = "",
+           hip: str = "") -> Hull:
+    """The figure for what the log says: see ``PlayerLog.body``."""
+    style, head, torso, arms, legs, pack = (look or "visor 2 2 2 2 0").split()
+    torso, arms, pack = int(torso), int(arms), int(pack)
+    kind = hand.partition(":")[0]
+    out = _head(style, int(head)) + _torso(torso) + _pack(pack)
+    for side in (-1, 1):
+        out += _arm(side, arms, kind) + _leg(side, int(legs))
+    if kind in LONG:
+        out += placed(gun(hand), .085, .24, .36)
+    elif kind:
+        out += placed(gun(hand), .265, .385, .40)
+    behind = -.20 - (.09 + .04 * pack if pack else .02 * torso)
+    for item, side in zip(slung.split("|"), (-1, 1)):
+        if item:
+            out += placed(gun(item), side * .12, behind, .40, True, side * .16)
+    for item, side in zip(hip.split("|"), (1, -1)):
+        if item:
+            out += placed(gun(item), side * .235, .0, -.02, True)
     return Hull(out)
 
 
@@ -130,7 +233,7 @@ def _look(color: str) -> list:
         fill = base * (0.14 + 0.58 * shine ** 1.4)
         out.append((QPen(QColor(*(int(min(255, part * 1.1 + 15))
                                   for part in base), int(70 + 100 * shine)),
-                         1.1),
+                         1),        # wider lines take far longer
                     QBrush(QColor(*(int(part) for part in fill), 240))))
     return out
 
@@ -142,8 +245,8 @@ class BodyView(QQuickPaintedItem):
         super().__init__(parent)
         self.setAntialiasing(True)
         self._injuries: list = []
-        self._holding, self._back = "", 0
-        self._sidearm, self._motion = False, True
+        self._look = self._hand = self._slung = self._hip = ""
+        self._motion = True
         self._timer = QTimer(self)
         self._timer.setInterval(FRAME_MS)
         self._timer.timeout.connect(self.update)
@@ -171,9 +274,10 @@ class BodyView(QQuickPaintedItem):
 
     injuries = Property("QVariantList", *_property(list, "_injuries"),
                         notify=changed)
-    holding = Property(str, *_property(str, "_holding"), notify=changed)
-    back = Property(int, *_property(int, "_back"), notify=changed)
-    sidearm = Property(bool, *_property(bool, "_sidearm"), notify=changed)
+    look = Property(str, *_property(str, "_look"), notify=changed)
+    hand = Property(str, *_property(str, "_hand"), notify=changed)
+    slung = Property(str, *_property(str, "_slung"), notify=changed)
+    hip = Property(str, *_property(str, "_hip"), notify=changed)
     motion = Property(bool, *_property(bool, "_motion"), notify=changed)
 
     def _project(self, points: np.ndarray):
@@ -197,8 +301,10 @@ class BodyView(QQuickPaintedItem):
         looks = {ACCENT: _look("#2f93b0"), GLASS: _look("#ffbe5c"),
                  GUN: _look("#c9d6e2")}
         for i, part in enumerate(PARTS):
-            looks[SUIT + i] = _look(TIERS.get(tiers.get(part), "#40bed6"))
-        model = figure(self._holding, min(2, self._back), self._sidearm)
+            hurt = TIERS.get(tiers.get(part))
+            looks[SUIT + i] = _look(hurt or "#2f8ea6")
+            looks[PLATE + i] = _look(hurt or "#6fd3e6")
+        model = figure(self._look, self._hand, self._slung, self._hip)
         # The figure faces you and turns slowly all the way round.
         angle = math.pi - .45 + (now * .38 if self._motion else 0)
         c, s = math.cos(angle), math.sin(angle)
@@ -215,7 +321,7 @@ class BodyView(QQuickPaintedItem):
             if not facing[i]:
                 continue
             material, light = model.materials[i], float(shine[i])
-            if material >= SUIT and PARTS[material - SUIT] in tiers:
+            if material >= SUIT and PARTS[material % 10] in tiers:
                 light = min(1.0, .35 + .4 * light + .35 * pulse)
             pen, brush = looks[material][int(light * (SHADES - 1))]
             painter.setPen(pen)

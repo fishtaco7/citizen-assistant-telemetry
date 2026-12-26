@@ -1,0 +1,173 @@
+"""Citizen Assistant Telemetry: a cockpit for a second screen."""
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import sys
+from pathlib import Path
+
+import PySide6
+
+# Qt's screen plugins need the libraries next to PySide6. The Microsoft Store
+# Python does not look there, and it ignores PATH, so the folder is registered.
+if sys.platform == "win32":
+    os.add_dll_directory(str(Path(PySide6.__file__).parent))
+
+from PySide6.QtCore import QTimer, QUrl, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QIcon
+from PySide6.QtQml import qmlRegisterType
+from PySide6.QtQuick import QQuickView
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from .bodyview import BodyView
+from . import updater
+from .bridge import AREAS, Bridge
+from .config import Config
+from .region import RegionPicker
+from .shipview import ShipView
+from .version import VERSION
+
+HERE = Path(__file__).parent
+TITLE = "Citizen Assistant Telemetry"
+GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
+
+
+def is_edge(name: str, width: int, height: int) -> bool:
+    """The Corsair Xeneon Edge: 2560 x 720, in either orientation."""
+    return "XENEON EDGE" in name.upper() or {width, height} == {2560, 720}
+
+
+def pick_screen(wanted: str):
+    """The chosen screen, else a Xeneon Edge, else None for a window."""
+    screens = QGuiApplication.screens()
+    for screen in screens:
+        if wanted and screen.name() == wanted:
+            return screen
+    for screen in screens:
+        ratio = screen.devicePixelRatio()
+        size = screen.geometry().size()
+        if is_edge(f"{screen.name()} {screen.model()}",
+                   round(size.width() * ratio), round(size.height() * ratio)):
+            return screen
+    return None
+
+
+class Window(QQuickView):
+    def __init__(self, bridge: Bridge):
+        super().__init__()
+        self._before = None         # the window that had the keyboard
+        self.setTitle(TITLE)
+        qmlRegisterType(ShipView, "Cockpit", 1, 0, "ShipView")
+        qmlRegisterType(BodyView, "Cockpit", 1, 0, "BodyView")
+        self.setColor(QColor("#05080c"))
+        self.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+        self.rootContext().setContextProperty("Bridge", bridge)
+        self.rootContext().setContextProperty("appVersion", VERSION)
+        self.setSource(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
+
+    def place(self, wanted: str) -> None:
+        screen = pick_screen(wanted)
+        if screen is None:
+            self.setFlags(Qt.WindowType.Window)
+            area = QGuiApplication.primaryScreen().availableGeometry()
+            width = min(1600, area.width() - 80)
+            self.resize(width, round(width * 720 / 2560))
+            self.showNormal()
+        else:
+            self.setFlags(Qt.WindowType.Window
+                          | Qt.WindowType.FramelessWindowHint)
+            self.setScreen(screen)
+            self.setGeometry(screen.geometry())
+            self.showFullScreen()
+        self.keep_game_focus(True)
+
+    def keep_game_focus(self, keep: bool) -> None:
+        """Touching this screen must not take the keyboard from the game."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.SetWindowLongPtrW.argtypes = (
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t)
+        handle = ctypes.c_void_p(int(self.winId()))
+        style = user32.GetWindowLongPtrW(handle, GWL_EXSTYLE)
+        style = (style | WS_EX_NOACTIVATE if keep
+                 else style & ~WS_EX_NOACTIVATE)
+        user32.SetWindowLongPtrW(handle, GWL_EXSTYLE, style)
+        if not keep:
+            # Typing: borrow the keyboard, and give it back afterwards.
+            self._before = user32.GetForegroundWindow()
+            self.requestActivate()
+        elif self._before:
+            user32.SetForegroundWindow(ctypes.c_void_p(self._before))
+            self._before = None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="cockpit", description=TITLE)
+    parser.add_argument("--demo", action="store_true",
+                        help="run on made-up data, without the game")
+    parser.add_argument("--version", action="version", version=VERSION)
+    options = parser.parse_args()
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(TITLE)
+    app.setWindowIcon(QIcon(str(HERE.parent / "app.ico")))
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    simulator = None
+    config = Config()
+    if options.demo:
+        from .simulator import PASSPHRASE, Simulator
+        simulator = Simulator()
+        bridge = Bridge(config, simulator.address, PASSPHRASE)
+    else:
+        bridge = Bridge(config)
+
+    window = Window(bridge)
+    if window.status() == QQuickView.Status.Error:
+        QMessageBox.critical(None, TITLE, "\n".join(
+            error.toString() for error in window.errors()))
+        bridge.close()
+        return 1
+
+    pickers = []
+
+    def pick_region(area):
+        picker = RegionPicker(AREAS[area])
+        picker.picked.connect(lambda box: bridge.set_region(area, box))
+        pickers[:] = [picker]
+        picker.show()
+        picker.activateWindow()
+
+    bridge.regionWanted.connect(pick_region)
+    bridge.focusWanted.connect(lambda on: window.keep_game_focus(not on))
+    bridge.screenWanted.connect(window.place)
+    bridge.quitWanted.connect(app.quit)
+
+    def restart():
+        if updater.restart(["--demo"] if options.demo else []):
+            app.quit()
+        else:
+            bridge.toast.emit("Updated. Close the app and start it again",
+                              True)
+
+    bridge.restartWanted.connect(restart)
+    if not options.demo:
+        QTimer.singleShot(5000, lambda: bridge.look_for_update(quiet=True))
+    # A second screen that is plugged in or wakes up later is picked up too.
+    replace = QTimer(singleShot=True, interval=1500)
+    replace.timeout.connect(lambda: window.place(config["screen"]))
+    app.screenAdded.connect(lambda _screen: replace.start())
+    app.screenRemoved.connect(lambda _screen: replace.start())
+
+    window.place(config["screen"])
+    code = app.exec()
+    window.setSource(QUrl())
+    bridge.close()
+    if simulator is not None:
+        simulator.stop()
+    return code

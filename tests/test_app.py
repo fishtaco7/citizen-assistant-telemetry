@@ -1,0 +1,503 @@
+"""The whole app against a made-up game that speaks the real protocol."""
+import os
+import tempfile
+import time
+import unittest
+from unittest import mock
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, qInstallMessageHandler  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import cockpit.main as main  # noqa: E402
+from cockpit import updater
+from cockpit.bridge import SHIELDS, Bridge  # noqa: E402
+from cockpit.client import TelemetryClient  # noqa: E402
+from cockpit.config import Config  # noqa: E402
+from cockpit.keybinds import Keybinds  # noqa: E402
+from cockpit.shipview import ShipView  # noqa: E402
+from cockpit.simulator import PASSPHRASE, Simulator  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+
+def wait(check, seconds=6.0):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        app.processEvents()
+        if check():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+class ClientTests(unittest.TestCase):
+    def test_wrong_passphrase_is_reported_and_can_be_corrected(self):
+        game = Simulator("foot")
+        client = TelemetryClient(game.address, "wrong")
+        client.start()
+        try:
+            self.assertTrue(wait(lambda: client.status == "passphrase"))
+            self.assertEqual(client.frame, {})
+            client.passphrase = PASSPHRASE
+            self.assertTrue(wait(lambda: client.status == "live"))
+        finally:
+            client.stop()
+            game.stop()
+
+    def test_reconnects_after_the_game_restarts(self):
+        game = Simulator("flight")
+        port = int(game.address.rsplit(":", 1)[1])
+        client = TelemetryClient(game.address, PASSPHRASE)
+        client.start()
+        try:
+            self.assertTrue(wait(lambda: client.frame))
+            game.stop()
+            self.assertTrue(wait(lambda: client.status == "waiting"))
+            self.assertEqual(client.frame, {})
+            game = Simulator("flight", port)
+            self.assertTrue(wait(lambda: client.frame, 12))
+        finally:
+            client.stop()
+            game.stop()
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.messages = []
+        qInstallMessageHandler(lambda _t, _c, text: self.messages.append(text))
+        self.game = Simulator("flight")
+        self.config = Config(Path(self.folder.name) / "config.json")
+        self.bridge = Bridge(self.config, self.game.address, PASSPHRASE,
+                             Keybinds())
+        self.window = main.Window(self.bridge)
+        self.window.resize(2560, 720)
+        self.window.show()
+        self.window.rootObject().setProperty("setupOpen", False)
+        self.toasts = []
+        self.bridge.toast.connect(lambda text, good:
+                                  self.toasts.append((text, good)))
+        self.assertTrue(wait(lambda: self.bridge.vehicle
+                             and self.bridge.canAct))
+        QTest.qWait(100)
+
+    def tearDown(self):
+        self.window.close()
+        self.window.deleteLater()
+        self.bridge.close()
+        self.game.stop()
+        qInstallMessageHandler(None)
+        self.folder.cleanup()
+
+    def press(self, x, y, hold=0):
+        point = QPoint(x, y)
+        left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        QTest.mousePress(self.window, left, none, point)
+        QTest.qWait(hold)
+        QTest.mouseRelease(self.window, left, none, point)
+        QTest.qWait(150)
+
+    def names(self):
+        return [name for name, _hold in self.game.sent]
+
+    def test_tap_sends_one_action_and_danger_needs_a_hold(self):
+        self.tap("control-LIGHTS")
+        self.assertTrue(wait(lambda: self.names() == ["v_lights"]))
+        self.press(1874, 228)                       # SHIELDS, a brush
+        self.assertEqual(self.names(), ["v_lights"])
+        self.press(1874, 228, hold=1000)
+        self.assertTrue(wait(lambda: self.names() ==
+                             ["v_lights", "v_power_toggle_shields"]))
+        self.assertTrue(wait(lambda: self.bridge.vehicle["power"]
+                             ["shield_generators"] is False))
+
+    def test_power_steps_press_the_players_own_key(self):
+        pressed = []
+        self.bridge.demo = False
+        self.bridge.sender.press = (lambda keys, hold:
+                                    pressed.append((keys, hold)) or "ok")
+        self.press(1430, 434)                       # weapons +, still off
+        self.assertEqual(pressed, [])
+        self.assertIn("Settings", self.toasts[-1][0])
+        self.bridge.save("key_presses", True)
+        for x, y in ((1430, 434), (1306, 434), (1430, 522)):
+            self.press(x, y)
+        self.assertTrue(wait(lambda: len(pressed) == 3))
+        self.assertEqual(pressed, [("f5", False), ("f5+lalt", False),
+                                   ("f5", True)])
+        self.assertEqual(self.game.sent, [])
+
+    def settle(self):
+        """Lists prepare rows ahead; leaving before that logs a message."""
+        rows = self.window.engine().incubationController()
+        self.assertTrue(wait(lambda: rows.incubatingObjectCount() == 0))
+
+    def test_every_tab_and_page_loads_without_a_complaint(self):
+        tabs = ("flight", "foot", "mfd", "mining", "blueprints", "keys")
+        for tab in tabs:
+            self.bridge.setTab(tab)
+            QTest.qWait(120)
+            self.settle()
+        self.window.rootObject().setProperty("setupOpen", True)
+        settings = self.window.rootObject().findChild(QObject, "settings")
+        for page in ("game", "alerts", "display", "controls", "reading",
+                     "about"):
+            settings.setProperty("page", page)
+            QTest.qWait(60)
+        self.window.rootObject().setProperty("setupOpen", False)
+        self.bridge.setTab("mfd")
+        for _ in range(7):
+            for slot in range(4):
+                self.bridge.turnMfd(slot, 1)
+            QTest.qWait(60)
+        self.game.stop()                            # and with no data at all
+        self.assertTrue(wait(lambda: self.bridge.status == "waiting"))
+        for tab in tabs:
+            self.bridge.setTab(tab)
+            QTest.qWait(80)
+            self.settle()
+        complaints = [text for text in self.messages if ".qml" in text]
+        self.assertEqual(complaints, [])
+
+    def test_choices_are_remembered(self):
+        self.bridge.turnMfd(0, 1)
+        self.bridge.toggleDeck("v_lights")
+        self.bridge.set_region("pips", {"left": 1, "top": 2, "width": 90,
+                                        "height": 60})
+        again = Config(self.config.path)
+        for key in ("mfds", "deck", "pips_region"):
+            self.assertEqual(again[key], self.config[key])
+        self.assertTrue(again["auto_read"])
+
+    def test_touching_a_shield_wall_presses_that_sides_key(self):
+        pressed = []
+        self.bridge.demo = False
+        self.bridge.save("key_presses", True)
+        self.bridge.sender.press = (lambda keys, hold:
+                                    pressed.append(keys) or "ok")
+        ship = self.window.rootObject().findChildren(ShipView)[0]
+        spot = {side: ship.mapToScene(ship.labelAt(side)).toPoint()
+                for side in ("front", "back", "left", "right")}
+        self.press(spot["left"].x(), spot["left"].y())
+        self.assertEqual(pressed, [])               # no key in the game yet
+        self.assertIn("left", self.toasts[-1][0])
+        for side, action in SHIELDS.items():
+            self.bridge.keys._by_action[action]["keyboard"] = [side]
+        for point in spot.values():
+            self.press(point.x(), point.y())
+        self.assertTrue(wait(lambda: len(pressed) == 4))
+        self.assertEqual(pressed, list(spot))
+        self.assertEqual(self.game.sent, [])
+
+    def item(self, name):
+        """Like findChild, but over what is drawn: list rows included."""
+        queue = [self.window.rootObject()]
+        while queue:
+            item = queue.pop()
+            if item.objectName() == name:
+                return item
+            queue += item.childItems()
+
+    def tap(self, name):
+        item = self.item(name)
+        point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        self.press(round(point.x()), round(point.y()))
+
+    def test_missile_light_raises_the_banner_and_a_touch_silences_it(self):
+        played = []
+        self.bridge.sounder.play = lambda key, *rest: played.append(
+            (key, *rest))
+        self.game.warnings["misl"] = 4
+        self.assertTrue(wait(lambda: self.bridge.alert.get("key") == "lock"))
+        self.game.warnings["misl"] = 6
+        self.assertTrue(wait(lambda: self.bridge.alert.get("key")
+                             == "missile"))
+        self.assertFalse(self.bridge.alert["test"])
+        self.assertEqual(played, [("lock", 0.6, "Missile lock"),
+                                  ("missile", 0.6, "Incoming missile")])
+        self.press(1280, 150)
+        self.assertEqual(self.bridge.alert, {})
+        QTest.qWait(300)
+        self.assertEqual(len(played), 2)
+        self.assertEqual(self.game.sent, [])
+
+    def test_finished_refinery_orders_raise_the_banner(self):
+        played = []
+        self.bridge.sounder.play = lambda key, *rest: played.append(
+            (key, *rest))
+        events = self.bridge._game_log.events
+        events.append((time.time() - 3600, "Refinery order complete: Old",
+                       "refinery"))
+        QTest.qWait(300)
+        self.assertEqual(self.bridge.alert, {})
+        for place in ("Levski", "Ruin Station"):
+            events.append((time.time(), f"Refinery order complete: {place}",
+                           "refinery"))
+        self.assertTrue(wait(lambda: self.bridge.alert.get("detail")
+                             == "Levski, Ruin Station"))
+        self.assertEqual(played, [("refinery", 0.6,
+                                   "Refinery order complete")])
+        self.press(1280, 150)
+        QTest.qWait(300)
+        self.assertEqual(self.bridge.alert, {})
+        self.assertIn("Refinery order complete: Levski",
+                      [line["text"] for line in self.bridge.log])
+        self.bridge.setAlert("refinery", False)
+        events.append((time.time(), "Refinery order complete: Levski",
+                       "refinery"))
+        QTest.qWait(300)
+        self.assertEqual(self.bridge.alert, {})
+
+    def test_open_doors_raise_a_reminder_that_can_close_them(self):
+        self.game.doors_open = True
+        self.assertTrue(wait(lambda: self.bridge.alert.get("key") == "doors"))
+        self.assertEqual(self.item("statusLine").property("text"),
+                         "DOORS OPEN")
+        self.tap("closeDoors")
+        self.assertTrue(wait(lambda: self.game.sent))
+        self.assertEqual(self.game.sent[0][0], "v_close_all_doors")
+        self.assertFalse(self.game.doors_open)
+        QTest.qWait(300)
+        self.assertEqual(self.bridge.alert, {})
+        self.bridge.testAlert("doors")
+        self.assertTrue(wait(lambda: self.bridge.alert.get("test")))
+        self.tap("closeDoors")
+        QTest.qWait(200)
+        self.assertEqual(len(self.game.sent), 1)    # a test presses nothing
+
+    def test_contracts_show_pay_and_lead_to_the_blueprint(self):
+        self.bridge.setTab("foot")
+        QTest.qWait(200)
+        self.assertEqual(self.item("pay-0").property("text"), "68,250 aUEC")
+        first = self.bridge.contracts[0]["blueprints"][0]["name"]
+        self.tap("drop-0-0")
+        self.assertEqual(self.bridge.tab, "blueprints")
+        self.assertEqual(self.bridge.book.recipe["name"], first)
+
+    def test_alert_settings(self):
+        self.tap("settingsButton")
+        self.tap("page-display")
+        self.tap("page-alerts")
+        self.tap("test-hull")
+        self.assertTrue(wait(lambda: self.bridge.alert.get("test")))
+        self.bridge.silenceAlert()
+        self.tap("louder")
+        self.assertEqual(self.config["alert_volume"], 0.7)
+        self.tap("alert-missile")
+        self.assertFalse(self.bridge.settings["alerts"]["missile"])
+        self.game.warnings["misl"] = 6
+        QTest.qWait(400)
+        self.assertEqual(self.bridge.alert, {})
+
+    def test_service_panel_only_on_the_ground(self):
+        panel = self.item("servicePanel")
+        self.assertFalse(panel.isVisible())
+        self.game.scene = "landed"
+        self.assertTrue(wait(panel.isVisible))
+        QTest.qWait(200)
+        self.tap("services")
+        self.assertTrue(wait(lambda: self.names() == ["mobiglas"]))
+        self.bridge.save("service_card", False)
+        self.assertFalse(panel.isVisible())
+
+    def test_blueprints_search_contracts_and_calculator(self):
+        self.bridge.setTab("blueprints")
+        QTest.qWait(150)
+        book = self.bridge.book
+        everything = len(book.rows)
+        self.assertGreater(everything, 800)
+        self.item("blueprintSearch").setProperty("text", "omnisky xviii")
+        QTest.qWait(100)
+        self.assertEqual([row["name"] for row in book.rows],
+                         ["Omnisky XVIII Cannon"])
+        self.press(400, 200)                        # the only row
+        self.assertEqual(book.recipe["name"], "Omnisky XVIII Cannon")
+        self.assertTrue(book.recipe["contracts"][0]["title"])
+        self.tap("all-1000")
+        self.assertEqual({stat["name"]: stat["value"]
+                          for stat in book.recipe["stats"]},
+                         {"Integrity": "+10.00%", "Impact Force": "+10.25%"})
+        self.tap("quality-0")                       # the middle of the track
+        self.assertLess(book.recipe["materials"][0]["quality"], 700)
+        self.assertEqual(book.recipe["materials"][1]["quality"], 1000)
+        self.bridge.setTab("mining")                # it is kept meanwhile
+        QTest.qWait(80)
+        self.bridge.setTab("blueprints")
+        QTest.qWait(100)
+        self.assertEqual(self.item("blueprintSearch").property("text"),
+                         "omnisky xviii")
+        self.assertEqual(book.recipe["materials"][1]["quality"], 1000)
+        self.tap("blueprintClear")
+        self.assertEqual(len(book.rows), everything)
+
+    def test_contracts_show_on_flight_only_while_there_are_any(self):
+        panel = self.item("flightContracts")
+        self.assertTrue(wait(panel.isVisible))
+        titles = [job["title"] for job in self.bridge.contracts]
+        self.assertEqual(titles, ["Junior Haul: Ore for Levski",
+                                  "Remove Hostile Forces"])
+        self.assertTrue(self.bridge.contracts[0]["tracked"])
+        self.assertEqual(self.bridge.contracts[0]["goals"][-1]["text"],
+                         "Deliver 3/5 boxes to Levski")
+        self.bridge.client.contract = {}
+        self.bridge._game_log = None
+        self.assertTrue(wait(lambda: not panel.isVisible()))
+
+    def test_on_foot_shows_what_you_carry_and_your_injuries(self):
+        self.bridge.setTab("foot")
+        QTest.qWait(150)
+        body = self.item("body")
+        self.assertEqual((body.property("holding"), body.property("back")),
+                         ("long", 1))
+        self.assertEqual(self.bridge.personal["hand"],
+                         'S71 "Purgatory Camo" Rifle')
+        self.assertEqual(len(body.property("injuries")), 1)
+        self.bridge.clearInjury("Left arm")
+        self.assertTrue(wait(lambda: not body.property("injuries")))
+        self.assertIn("Minor injury: left arm, tier 3",
+                      [line["text"] for line in self.bridge.log])
+
+    def test_break_advice_follows_laser_and_gadget(self):
+        self.bridge.setTab("mining")
+        QTest.qWait(150)
+        self.bridge.reader.rockRead.emit(
+            {"mass": 7000.0, "resistance": 36.0, "instability": 214.0})
+        verdict = self.item("verdict")
+        self.assertEqual(verdict.property("text"), "CAN'T BREAK IT")
+        self.tap("gadget-OptiMax")
+        self.assertEqual(verdict.property("text"), "ONLY JUST")
+        self.tap("gadget-OptiMax")
+        self.tap("chooseLaser")
+        self.tap("laser-Helix I")
+        for name in ("Rieger-C3", "Surge", "Focus"):    # it has two slots
+            self.tap(f"module-{name}")
+        self.assertIn("2 module slots", self.toasts[-1][0])
+        self.tap("laserDone")
+        self.assertEqual(verdict.property("text"), "IT BREAKS")
+        self.assertEqual(Config(self.config.path)["laser"],
+                         {"name": "Helix I", "count": 1,
+                          "modules": ["Rieger-C3", "Surge"]})
+
+    def test_signature_search_and_targets(self):
+        self.bridge.setTab("mining")
+        QTest.qWait(150)
+        ores, search = self.item("oreList"), self.item("oreSearch")
+        self.assertEqual(ores.property("count"), 26)
+        for text, count in (("gold", 1), ("7170", 1), ("zzz", 0)):
+            search.setProperty("text", text)
+            self.assertEqual(ores.property("count"), count, text)
+        self.tap("oreClear")
+        self.assertEqual(ores.property("count"), 26)
+        self.tap("show-targets")
+        self.assertEqual(ores.property("count"), 0)
+        self.tap("show-all")
+        self.tap("star-Gold")
+        self.tap("show-targets")
+        self.assertEqual(ores.property("count"), 1)
+        self.assertEqual(Config(self.config.path)["targets"], ["Gold"])
+
+    def test_low_levels_flash_until_they_are_better(self):
+        self.bridge.setTab("foot")
+        QTest.qWait(200)
+        names = ("OXYGEN", "FOOD", "WATER", "BODY", "RADIATION")
+        red = lambda: [name for name in names
+                       if self.item(f"stat-{name}").property("critical")]
+        self.assertEqual(red(), [])
+        self.game.vitals = {"oxygen": 0, "hunger": 24, "thirst": 25,
+                            "body_temperature": 41}
+        self.assertTrue(wait(lambda: red() == ["OXYGEN", "FOOD", "BODY"]))
+        seen = set()
+        self.assertTrue(wait(lambda: seen.add(
+            self.item("stat-OXYGEN").property("lit")) or len(seen) == 2))
+        self.assertEqual(self.item("stat-OXYGEN").property("value"), "0%")
+        self.assertTrue(wait(lambda: self.bridge.alert))
+        self.bridge.silenceAlert()          # the banner's words go first
+        QTest.qWait(300)
+        self.assertEqual(self.item("statusLine").property("text"),
+                         "CRITICAL: OXYGEN, FOOD, BODY")
+        self.game.vitals = {}
+        self.assertTrue(wait(lambda: red() == []))
+        QTest.qWait(1800)       # a silenced warning rests until it is over
+        self.assertFalse(self.item("stat-OXYGEN").property("lit"))
+        for low in (["OXYGEN", "WATER"], []):       # as in the demo
+            self.bridge.act("toggleEquipHelmet")
+            self.assertTrue(wait(lambda: red() == low))
+            if low:         # one banner at a time, the most urgent first
+                self.assertTrue(wait(lambda: self.bridge.alert.get("text")
+                                     == "OXYGEN LOW"))
+                self.bridge.silenceAlert()
+                QTest.qWait(300)
+            self.assertEqual(self.bridge.alert, {})
+        self.game.vitals = {"body_temperature": 44}
+        self.assertTrue(wait(lambda: red() == ["BODY"]))
+        QTest.qWait(300)
+        self.assertEqual(self.bridge.alert, {})     # flashes, but no warning
+        self.game.stop()                    # no data is not an emergency
+        self.assertTrue(wait(lambda: self.bridge.status == "waiting"))
+        self.assertEqual(red(), [])
+        for name in ("OXYGEN", "AIR"):
+            self.assertEqual(self.item(f"stat-{name}").property("value"), "—")
+
+    def test_update_button_checks_then_installs_then_restarts(self):
+        restarts = []
+        self.bridge.restartWanted.connect(lambda: restarts.append(1))
+        self.tap("settingsButton")
+        self.tap("page-about")
+        text = lambda: self.item("updateText").property("text")
+        button = lambda: self.item("updateButton").property("text")
+        with mock.patch.object(updater, "published", return_value="0.0.1"):
+            self.tap("updateButton")
+            self.assertTrue(wait(lambda: text()
+                                 == "You have the newest version."))
+        with mock.patch.object(updater, "published", side_effect=OSError):
+            self.tap("updateButton")
+            self.assertTrue(wait(lambda: "could not be reached" in text()))
+        self.assertEqual(button(), "CHECK FOR UPDATE")
+        with mock.patch.object(updater, "published", return_value="99.0"):
+            self.tap("updateButton")
+            self.assertTrue(wait(lambda: button() == "UPDATE"))
+        with mock.patch.object(updater, "apply",
+                               side_effect=RuntimeError("a file is in use")):
+            self.tap("updateButton")
+            self.assertTrue(wait(lambda: "a file is in use" in text()))
+        self.assertEqual((button(), restarts), ("UPDATE", []))
+        with mock.patch.object(updater, "apply", return_value="99.0"):
+            self.tap("updateButton")
+            self.assertTrue(wait(lambda: restarts))
+
+    def test_available_pips_are_shown(self):
+        word = lambda: self.item("spareWord").property("text")
+        self.bridge.setTab("flight")
+        QTest.qWait(200)
+        self.assertEqual((self.bridge.output["left"], word()),
+                         (3, "AVAILABLE"))
+        self.bridge._demo_pips("v_engineering_assignment_weapons_max")
+        QTest.qWait(50)
+        self.assertEqual((self.bridge.pips["weapons"], word()),
+                         (7, "ALL 20 PIPS IN USE"))
+        self.bridge._demo_pips("v_engineering_assignment_engine_decrease")
+        self.assertEqual(self.bridge.output["left"], 1)
+        self.bridge.reader.outputRead.emit(None)
+        QTest.qWait(50)
+        self.assertEqual(word(), "TAP TO SHOW AVAILABLE PIPS")
+
+    def test_pips_and_ore_reach_the_screen(self):
+        self.bridge.reader.pipsRead.emit({"weapons": 2, "engines": 3,
+                                          "shields": 7})
+        self.bridge.reader.cargoRead.emit([{"name": "Gold", "quality": "388",
+                                            "amount": "1.50 SCU"}])
+        QTest.qWait(100)
+        self.assertEqual(self.bridge.pips["shields"], 7)
+        self.assertEqual(self.bridge.cargo[0]["quality"], "388")
+        self.bridge.reader.pipsRead.emit(None)
+        QTest.qWait(50)
+        self.assertEqual(self.bridge.pips, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

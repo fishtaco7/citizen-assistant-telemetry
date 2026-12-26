@@ -1,0 +1,7 @@
+PySide6-Essentials>=6.6
+grpcio>=1.70
+protobuf>=7.35.1
+mss>=9.0
+numpy>=1.26
+opencv-python>=4.9
+rapidocr-onnxruntime>=1.2.3

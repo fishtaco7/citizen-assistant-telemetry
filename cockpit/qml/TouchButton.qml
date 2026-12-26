@@ -1,0 +1,45 @@
+import QtQuick
+// One tap = one action. Dangerous ones must be held, so a brush does nothing.
+Rectangle {
+    id: button
+    property string text: ""
+    property string sub: ""
+    property string action: ""          // game action sent on a tap
+    property bool on: false
+    property bool danger: action !== "" && Bridge.isDangerous(action)
+    property bool dim: false
+    property color tone: danger ? "#e86a6a" : "#4fd1e0"
+    property int size: 20
+    signal tapped()
+    function fire() { if (action !== "") Bridge.act(action); tapped() }
+
+    radius: 4
+    color: area.pressed ? Qt.alpha(tone, 0.34) : on ? Qt.alpha(tone, 0.20) : "#0c1722"
+    border { width: on ? 2 : 1; color: Qt.alpha(tone, on ? 0.9 : 0.3) }
+    opacity: dim ? 0.45 : 1
+    clip: true
+
+    Rectangle {
+        height: parent.height; radius: 4; color: Qt.alpha(button.tone, 0.45)
+        width: parent.width * hold.progress
+    }
+    Column {
+        anchors.centerIn: parent; width: parent.width - 12; spacing: 2
+        Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: button.text; size: button.size; font.weight: Font.DemiBold; color: button.on || button.danger ? button.tone : "#dbe6f0"; wrapMode: Text.WordWrap; maximumLineCount: 2 }
+        Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; visible: text; text: button.danger && button.sub === "" ? "HOLD" : button.sub; size: 15; color: "#8294a6" }
+    }
+    NumberAnimation {
+        id: hold
+        property real progress: 0
+        target: hold; property: "progress"; from: 0; to: 1; duration: 800
+        onFinished: { progress = 0; button.fire() }
+    }
+    MouseArea {
+        id: area
+        anchors.fill: parent
+        onPressed: if (button.danger) hold.start()
+        onReleased: { hold.stop(); hold.progress = 0 }
+        onCanceled: { hold.stop(); hold.progress = 0 }
+        onClicked: if (!button.danger) button.fire()
+    }
+}

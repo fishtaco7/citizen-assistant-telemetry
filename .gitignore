@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+tools/preview_out/
+build/
+dist/
+*.log
+verification.txt
+audit.txt
+
+# Local agent permissions and sandbox configuration. Never publish the machine's
+# paths or rules.
+opencode.jsonc
+opencode.json
+.opencode/

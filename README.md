@@ -1,1 +1,163 @@
-# citizen-assistant-telemetry
+# Citizen Assistant Telemetry
+
+A touch cockpit for a second screen, made for the Corsair Xeneon Edge
+(2560 × 720). It shows live data from Star Citizen and sends the game's own
+commands when you tap a button. It is separate from the Citizen Assistant
+overlay, and the two can run side by side.
+
+Unofficial and independent. Not endorsed or supported by RSI or Cloud Imperium
+Games.
+
+## Start
+
+On GitHub, choose **Code > Download ZIP** and unpack it where you want to keep it.
+You need Windows and Python 3.11 or newer from python.org.
+
+1. Run `setup.bat` once. It uses the same `C:\scov` Python folder as the overlay
+   and adds what is missing.
+2. Run `run-demo.bat` to look around with made-up data, or `run.bat` to play.
+3. In the game: **Options > Comms, FOIP, VR & Head Tracking**, at the end of the
+   list:
+   - **Game Telemetry**: Yes
+   - **Game Telemetry Actions**: Yes, so the buttons work
+   - **Game Telemetry Debug Info**: Yes for FPS and ping (optional)
+   - **Local Services Access**: leave it on Local Only
+   - Click **Game Telemetry Passphrase** to copy it
+4. In the app: **SETTINGS > GAME LINK > PASTE PASSPHRASE**.
+
+Run the game in borderless mode, so touching the second screen can't minimise it.
+
+## Tabs
+
+- **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, controls,
+  active contracts when you have any, and power management, which is always there.
+- **On Foot**: health, oxygen, food, water, air, your weapons and injuries on
+  a turning figure, active contracts, an event log, suit buttons and emotes.
+- **MFD**: four displays. The arrows turn each one to another page, and the app
+  remembers them.
+- **Mining**: the ore you scanned and what is in it, whether your laser can break
+  the rock, every scan number with a search and stars for your targets, where to
+  mine each ore, and the ore on board with its quality.
+- **Blueprints**: search by blueprint, contract or material, see every contract that
+  awards it, and work out the stats for the quality of your materials. **HAVE**
+  marks come from the overlay, which has to run to record new ones.
+- **Keybinds**: your own bindings, read from the game's settings file, and 15
+  buttons you can choose with the star.
+
+With **AUTO TAB** on, the app follows what you do. A tab you tap yourself stays
+until the situation changes. Red buttons need to be held.
+
+## Alerts
+
+A banner, a tone and a spoken warning on every tab: incoming missile, pull up,
+missile lock, hull critical, shields down, low fuel, doors open, low oxygen, food
+or water, radiation and refinery order complete
+(read from the game's log). Touch the banner to
+silence it until it has passed. **SETTINGS > ALERTS** has the volume, a switch and
+a test button for each one.
+
+The doors reminder has a **CLOSE DOORS** button. On the ground it only shows with the
+engines on, so it stays quiet while you load.
+
+## Repair, rearm and refuel
+
+When you land, the Flight tab shows hull, countermeasures and fuel in place of
+the speed. The game has no app command for these services, so **OPEN MOBIGLAS**
+opens it and you finish in Vehicle Maintenance.
+
+## Low oxygen, food and water
+
+On the On Foot tab, a panel flashes red when oxygen, food or water drops below 25%,
+when your body is colder than 34 °C or hotter than 40 °C, or when radiation is above
+0.5 rad/s. The line at the bottom left says it on every tab. All of
+these except temperature also raise a warning.
+
+## Weapons, injuries and contracts
+
+The game's telemetry only has the contract you track. Your weapons, injuries and
+other contracts come from `Game.log`, the text file the game writes while you
+play. It is only read, and **SETTINGS > SCREEN READING** switches it off. The game
+does not log every treatment, so tap an injury to clear it.
+
+The log also names the exact contract, so the app can list its reputation and the
+blueprints it can drop, with the ones you miss first; tap one to see how it is made.
+Most pay is set by the game's servers and is in neither source. When you finish a
+contract, the app remembers how much your balance rose and shows that as **PAID LAST
+TIME**. If other money moved in the same seconds, it is not counted. After a patch,
+download `game-contracts.json` and `game-blueprints.json` from
+https://github.com/voidput/sc-gamedata-dumps and run
+`python -m tools.contracts_import game-contracts.json game-blueprints.json`.
+
+## Can you break it?
+
+Set your laser and modules once on the Mining tab. The app reads the rock's mass and
+resistance from your screen (**ROCK MASS** in **SETTINGS > SCREEN READING**) and shows
+the laser power it takes. Tap **ROCK ALONE** to switch to **WITH LASER** if the
+resistance you see already includes your laser. The rule comes from players, not
+from CIG, so treat it as a good estimate.
+
+## Pips, scans and ore on board
+
+The game doesn't share these with apps, so they are read from your screen. In
+**SETTINGS > SCREEN READING**, tap **POWER PIPS**, **POWER OUTPUT**, **ROCK NUMBER**, **ORE ON BOARD** or **ROCK MASS** and drag a box
+around that part of the ship's display. They only update while that display is in
+view, and the box must be set again if the display moves on screen.
+
+**POWER OUTPUT** is the pair of numbers under OUTPUT on the Power Management display,
+like 3 / 38. It fills the **AVAILABLE** strip: how many pips no system is using.
+
+## Shield sides
+
+Touch the front, back, left or right wall of the ring to move shields there. The
+game has no app command for this, so it presses your in-game key. Set a keyboard
+key for each **Shield raise level** binding, next to any stick button you use, and
+turn on key presses in **SETTINGS > CONTROLS**, which
+also lists the keys that are still missing.
+
+## Power − and +
+
+The game can switch systems on and off for an app, but has no command for more or
+less power, and doesn't report how the power is split. The − and + buttons
+therefore press your in-game keys (F5, F6 and F7 unless you changed them).
+
+This is off until you turn it on in **SETTINGS > CONTROLS**. One tap presses the key once, and only
+while Star Citizen is the active window. CIG's telemetry licence covers its own
+documented commands and not key presses, so using this is your decision.
+
+## Updates
+
+**SETTINGS > ABOUT > CHECK FOR UPDATE** looks for a newer version here on GitHub.
+Tap it again to install it; the app restarts by itself and keeps your settings. It
+also looks once each time it starts, and never installs anything without your tap.
+
+## Your data
+
+- Game data stays on this PC. Nothing is recorded or uploaded.
+- The passphrase is stored encrypted for your Windows account.
+- The Mining tab downloads ore locations from scminer.rocks. That site sees a
+  normal web request, with nothing from your game in it.
+- Looking for an update asks GitHub for the version number, and sends nothing about
+  you or your game.
+- If you turn on screen reading, only the boxes you drew are read, and the
+  pictures are not kept.
+- Settings are in `Citizen Assistant Telemetry` in your AppData folder.
+
+## Limits
+
+- The telemetry doesn't report rocks, weapons, injuries by limb or power levels, so
+  they come from the log file or your screen.
+- The game doesn't name its shield sides. The order used here is front, back, left,
+  right, and only left has been confirmed by other players.
+- The 3D ships are simple shapes made for this app, not the game's own models.
+  Twelve ships have a shape of their own; the rest are drawn by type.
+- The game sends one missile light. This app takes amber as a lock and red as an
+  incoming missile. That reading has not been confirmed in flight.
+- CIG can change the telemetry in any patch.
+
+Questions or problems: https://github.com/fishtaco7/citizen-assistant-telemetry/issues
+
+## Tests
+
+    C:\scov\Scripts\python.exe -m unittest discover tests
+
+`proto/` holds CIG's telemetry definitions with their licence.

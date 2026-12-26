@@ -27,6 +27,11 @@ You need Windows and Python 3.11 or newer from python.org.
 
 Run the game in borderless mode, so touching the second screen can't minimise it.
 
+A tap leaves the keyboard with the game and the mouse cursor where it was. If your
+taps land on the wrong monitor, Windows has the touchscreen matched to the wrong one:
+open **Control Panel > Tablet PC Settings > Setup** and follow the steps on screen.
+Typing in a search box does borrow the keyboard until you leave the box.
+
 ## Tabs
 
 - **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, controls,

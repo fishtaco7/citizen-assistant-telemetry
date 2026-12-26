@@ -20,6 +20,7 @@ from cockpit.client import TelemetryClient  # noqa: E402
 from cockpit.config import Config  # noqa: E402
 from cockpit.keybinds import Keybinds  # noqa: E402
 from cockpit.shipview import ShipView  # noqa: E402
+from cockpit.touch import CAPTURE_LOST, DOWN, UP, UPDATE  # noqa: E402
 from cockpit.simulator import PASSPHRASE, Simulator  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -104,6 +105,40 @@ class AppTests(unittest.TestCase):
 
     def names(self):
         return [name for name, _hold in self.game.sent]
+
+    def test_a_finger_works_like_a_tap_without_the_mouse(self):
+        self.bridge.setTab("mining")
+        QTest.qWait(200)
+        self.bridge.reader.rockRead.emit(
+            {"mass": 7000.0, "resistance": 36.0, "instability": 214.0})
+        feed = self.window._touch.feed
+        chip = self.item("gadget-OptiMax")
+        place = chip.mapToScene(QPointF(chip.width() / 2, chip.height() / 2))
+        # Taken back by Windows, or another finger: nothing is pressed.
+        feed(DOWN, 1, place)
+        feed(CAPTURE_LOST, 1, place)
+        self.assertFalse(feed(UP, 2, place))
+        self.assertEqual(self.bridge.gadget, "")
+        feed(DOWN, 1, place)
+        feed(DOWN, 2, QPointF(5, 5))
+        feed(UP, 1, place)
+        self.assertEqual(self.bridge.gadget, "OptiMax")
+
+    def test_a_finger_scrolls_a_list(self):
+        self.bridge.setTab("mining")
+        QTest.qWait(300)
+        lists = [item for item in self.window.rootObject().findChildren(QObject)
+                 if item.inherits("QQuickListView") and item.isVisible()
+                 and item.property("contentHeight") > item.height() + 200]
+        ores = lists[0]
+        at = ores.mapToScene(QPointF(ores.width() / 2, ores.height() - 20))
+        feed = self.window._touch.feed
+        feed(DOWN, 1, at)
+        for step in range(1, 11):
+            QTest.qWait(10)
+            feed(UPDATE, 1, at - QPointF(0, step * 12))
+        feed(UP, 1, at - QPointF(0, 120))
+        self.assertTrue(wait(lambda: ores.property("contentY") > 50))
 
     def test_tap_sends_one_action_and_danger_needs_a_hold(self):
         self.tap("control-LIGHTS")

@@ -26,6 +26,7 @@ from .bridge import AREAS, Bridge
 from .config import Config
 from .region import RegionPicker
 from .shipview import ShipView
+from .touch import Touch
 from .version import VERSION
 
 HERE = Path(__file__).parent
@@ -57,6 +58,7 @@ class Window(QQuickView):
     def __init__(self, bridge: Bridge):
         super().__init__()
         self._before = None         # the window that had the keyboard
+        self._touch = Touch(self)
         self.setTitle(TITLE)
         qmlRegisterType(ShipView, "Cockpit", 1, 0, "ShipView")
         qmlRegisterType(BodyView, "Cockpit", 1, 0, "BodyView")
@@ -65,6 +67,11 @@ class Window(QQuickView):
         self.rootContext().setContextProperty("Bridge", bridge)
         self.rootContext().setContextProperty("appVersion", VERSION)
         self.setSource(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
+
+    def nativeEvent(self, kind, message):
+        if self._touch.native(int(message)):
+            return True, 0
+        return super().nativeEvent(kind, message)
 
     def place(self, wanted: str) -> None:
         screen = pick_screen(wanted)

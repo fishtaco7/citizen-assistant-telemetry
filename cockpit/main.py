@@ -99,8 +99,11 @@ class Window(QQuickView):
             self.resize(width, round(width * 720 / 2560))
             self.showNormal()
         else:
-            self.setFlags(Qt.WindowType.Window
-                          | Qt.WindowType.FramelessWindowHint)
+            flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+            if screen != QGuiApplication.primaryScreen():
+                # iCUE keeps its own dashboard on top of a Xeneon Edge.
+                flags |= Qt.WindowType.WindowStaysOnTopHint
+            self.setFlags(flags)
             self.setScreen(screen)
             self.setGeometry(screen.geometry())
             self.showFullScreen()

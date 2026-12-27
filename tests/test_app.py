@@ -486,6 +486,11 @@ class AppTests(unittest.TestCase):
         self.assertEqual(book.recipe["materials"][1]["quality"], 1000)
         self.tap("blueprintClear")
         self.assertEqual(len(book.rows), everything)
+        self.tap("blueprintsOwned")
+        self.assertTrue(book.mine)
+        self.assertTrue(all(row["owned"] for row in book.rows))
+        self.tap("blueprintsOwned")
+        self.assertEqual((book.mine, len(book.rows)), (False, everything))
 
     def test_contracts_show_on_flight(self):
         panel = self.item("flightContracts")

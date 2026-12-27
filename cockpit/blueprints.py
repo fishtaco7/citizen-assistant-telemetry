@@ -75,6 +75,7 @@ class BlueprintBook(QObject):
         self._entries: list[dict] = []
         self._rows: list[dict] = []
         self._query = ""
+        self._mine = False          # list only the ones you own
         self._name = ""
         self._tier = 0
         self._materials: list[dict] = []
@@ -161,7 +162,7 @@ class BlueprintBook(QObject):
                     pools.append(info)
                     members.update(map(_key, info.blueprints))
         self._rows = []
-        for info in pools[:4]:
+        for info in () if self._mine else pools[:4]:
             words = contract(info, self._unlocked, self.sets)
             self._rows.append({
                 "name": words["title"], "pool": True, "owned": False,
@@ -169,8 +170,9 @@ class BlueprintBook(QObject):
                                                     info.system) if bit),
                 "craft": words["progress"]})
         self._rows += [entry for entry in self._entries
-                       if not needle or entry["key"] in members
-                       or needle in entry["text"]]
+                       if (entry["owned"] or not self._mine)
+                       and (not needle or entry["key"] in members
+                            or needle in entry["text"])]
         self.listChanged.emit()
 
     @Property("QVariantList", notify=listChanged)
@@ -190,6 +192,17 @@ class BlueprintBook(QObject):
     def search(self, text: str) -> None:
         if text != self._query and self.sets is not None:
             self._query = text
+            self._search()
+
+    @Property(bool, notify=listChanged)
+    def mine(self):
+        """True while only the blueprints you own are listed."""
+        return self._mine
+
+    @Slot(bool)
+    def showMine(self, mine: bool) -> None:
+        if mine != self._mine and self.sets is not None:
+            self._mine = mine
             self._search()
 
     # -- one blueprint -------------------------------------------------

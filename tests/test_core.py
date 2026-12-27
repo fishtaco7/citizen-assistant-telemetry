@@ -191,6 +191,15 @@ class BlueprintTests(unittest.TestCase):
         self.book.open()                            # noticed by itself
         self.assertEqual([row["name"] for row in self.book.rows
                           if row["owned"]], ["Omnisky XVIII Cannon"])
+        everything = len(self.book.rows)
+        self.book.showMine(True)
+        self.assertEqual([row["name"] for row in self.book.rows],
+                         ["Omnisky XVIII Cannon"])
+        self.book.search("nothing like it")
+        self.assertEqual(self.book.rows, [])
+        self.book.search("")
+        self.book.showMine(False)
+        self.assertEqual(len(self.book.rows), everything)
         self.book.owned_path.write_text("broken")
         self.book._stamp = None
         self.book.open()

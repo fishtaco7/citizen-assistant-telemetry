@@ -12,7 +12,9 @@ RowLayout {
     // The overlay may add a blueprint while this tab is open.
     Timer { interval: 5000; repeat: true; running: true; onTriggered: tab.book.open() }
     Panel {
-        Layout.preferredWidth: 760; Layout.maximumWidth: 760; Layout.fillHeight: true; title: "BLUEPRINTS"; note: tab.book.count
+        Layout.preferredWidth: 760; Layout.maximumWidth: 760; Layout.fillHeight: true; title: tab.book.mine ? "YOUR BLUEPRINTS" : "BLUEPRINTS"; icon: "board"
+        TouchButton { objectName: "blueprintsOwned"; y: -43; anchors.right: parent.right; width: 210; height: 38; size: 17; text: tab.book.count; on: tab.book.mine
+            onTapped: { search.focus = false; tab.book.showMine(!tab.book.mine); list.positionViewAtBeginning() } }
         Rectangle {
             width: parent.width; height: 54; radius: 8; color: "#121b25"; border { width: 1; color: search.activeFocus ? "#4fd1e0" : "#2a3a48" }
             TextInput {
@@ -23,7 +25,7 @@ RowLayout {
                 onTextChanged: tab.book.search(text)
                 onActiveFocusChanged: Bridge.wantFocus(activeFocus)
                 onAccepted: focus = false
-                Label { anchors.verticalCenter: parent.verticalCenter; visible: !search.text; text: "Search blueprints, missions or materials…"; color: "#6d7f91" }
+                Label { anchors.verticalCenter: parent.verticalCenter; visible: !search.text; text: tab.book.mine ? "Search your blueprints…" : "Search blueprints, missions or materials…"; color: "#6d7f91" }
             }
             TouchButton { objectName: "blueprintClear"; visible: search.text !== ""; anchors { right: parent.right; margins: 5; top: parent.top; bottom: parent.bottom } width: 50; text: "×"; size: 26; border.width: 0; onTapped: tab.find("") }
         }
@@ -44,7 +46,8 @@ RowLayout {
                 MouseArea { id: press; anchors.fill: parent; onClicked: { search.focus = false; row.modelData.pool ? tab.find(row.modelData.name) : tab.book.show(row.modelData.name) } }
             }
         }
-        Label { y: 80; visible: list.count === 0; text: "Nothing found"; color: "#6d7f91" }
+        Label { y: 80; visible: list.count === 0; width: parent.width; wrapMode: Text.WordWrap; color: "#6d7f91"
+            text: tab.book.mine && !search.text ? "None recorded yet. The overlay records them while it runs." : "Nothing found" }
     }
     Panel {
         Layout.preferredWidth: 580; Layout.maximumWidth: 580; Layout.fillHeight: true; title: "CONTRACTS"; note: tab.contracts.length || ""; accent: "#5ed68a"
@@ -62,7 +65,7 @@ RowLayout {
                         Item { required property var modelData; visible: !!modelData[1]; width: words.width; height: value.height
                             Label { y: 2; text: parent.modelData[0]; size: 14; color: "#6d7f91" }
                             Label { id: value; x: 84; width: parent.width - 84; text: parent.modelData[1] || ""; size: 17; color: "#c4d0dc"; wrapMode: Text.WordWrap; maximumLineCount: 2 } } } }
-                MouseArea { id: hit; anchors.fill: parent; onClicked: tab.find(job.c.title) }
+                MouseArea { id: hit; anchors.fill: parent; onClicked: { tab.book.showMine(false); tab.find(job.c.title) } }
             }
         }
         Label { visible: tab.contracts.length === 0; width: parent.width; wrapMode: Text.WordWrap; size: 20; color: "#6d7f91"; text: tab.r.name ? "No contract is known for this blueprint." : "Tap a blueprint to see the contracts that award it." }

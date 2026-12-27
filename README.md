@@ -50,7 +50,8 @@ Typing in a search box does borrow the keyboard until you leave the box.
   stock and time, and cargo contracts by rank.
 - **Blueprints**: search by blueprint, contract or material, see every contract that
   awards it, and work out the stats for the quality of your materials. **HAVE**
-  marks come from the overlay, which has to run to record new ones.
+  marks come from the overlay, which has to run to record new ones. Tap the count at
+  the top to list only the ones you own.
 - **Notes**: a page of your own notes, saved while you type, with buttons that add the
   time or where you are.
 - **Keybinds**: your own bindings, read from the game's settings file, and 15

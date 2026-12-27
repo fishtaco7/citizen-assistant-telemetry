@@ -8,9 +8,10 @@ from PySide6.QtCore import QThread, Signal
 from . import win32
 from .capture import ScreenGrabber, is_region_valid
 from .cargo import CargoReader
+from .keysender import GAME, foreground_program
 from .pips import (PipFinder, PipReader, PipSettler, RoomSettler,
                    read_output)
-from .rocks import parse_rock
+from .rocks import RockSettler, parse_rock
 
 CONFIDENT = 0.97
 
@@ -36,6 +37,37 @@ class Settler:
         return value
 
 
+def with_room(region: dict, game: dict | None = None) -> dict:
+    """The box with room around it, inside the game's window.
+
+    The game's display slides about as the ship moves, mostly down, and a
+    rock's list of materials varies in length.
+    """
+    side, below = round(region["width"] * 0.1), round(region["height"] * 0.55)
+    left, top = region["left"] - side, region["top"] - side
+    right = region["left"] + region["width"] + side
+    bottom = region["top"] + region["height"] + below
+    if game:
+        left, top = max(left, game["left"]), max(top, game["top"])
+        right = min(right, game["left"] + game["width"])
+        bottom = min(bottom, game["top"] + game["height"])
+    if right - left < 8 or bottom - top < 8:
+        return region                   # drawn outside the game's window
+    return {"left": left, "top": top,
+            "width": right - left, "height": bottom - top}
+
+
+def fill_gaps(rows: list[dict], before: list[dict]) -> list[dict]:
+    """What a cut-off line lacks, from when that line could still be read."""
+    out = []
+    for index, row in enumerate(rows):
+        old = before[index] if index < len(before) else {}
+        if old.get("name") == row["name"]:
+            row = {key: value or old[key] for key, value in row.items()}
+        out.append(row)
+    return out
+
+
 class ScreenReader(QThread):
     """Reads the power display and up to five boxes, each at its own pace."""
     scanned = Signal(int)
@@ -46,7 +78,7 @@ class ScreenReader(QThread):
     rockRead = Signal(dict)
     failed = Signal(str)
 
-    PIPS_EVERY, CARGO_EVERY, ROCK_EVERY = 0.35, 5.0, 0.8
+    PIPS_EVERY, CARGO_EVERY, ROCK_EVERY = 0.35, 5.0, 1.2
     OUTPUT_EVERY = 1.5              # sooner while the numbers are changing
 
     def __init__(self, exact, ores, parent=None):
@@ -64,6 +96,7 @@ class ScreenReader(QThread):
         self._blind = 0             # readings in a row that saw nothing
         self._ocr = None
         self._ores = ores
+        self._front = foreground_program
         self._stop = False
 
     def stop(self) -> None:
@@ -76,6 +109,10 @@ class ScreenReader(QThread):
 
     def _due(self, name: str) -> bool:
         return name in self.wanted and is_region_valid(self.regions.get(name))
+
+    def _uncovered(self) -> bool:
+        """Another window in front would be read as if it were the game."""
+        return self._front() == GAME
 
     def _numbers(self):
         if self._ocr is None:
@@ -145,7 +182,8 @@ class ScreenReader(QThread):
 
     def run(self) -> None:
         grabber = cargo = seen = None
-        view = rock = shown = None  # the last picture, reading and result
+        view, rock = None, RockSettler()    # the last picture and result
+        held: list[dict] = []           # the ore on board, as last read
         next_pips = next_cargo = next_rock = 0.0
         try:
             while not self._stop:
@@ -165,9 +203,11 @@ class ScreenReader(QThread):
                     if now >= next_pips:
                         next_pips = now + self.PIPS_EVERY
                         self._read_power(grabber, now)
-                    if now >= next_cargo and self._due("cargo"):
+                    if (now >= next_cargo and self._due("cargo")
+                            and self._uncovered()):
                         next_cargo = now + self.CARGO_EVERY
-                        image = grabber.grab(self.regions["cargo"])
+                        image = grabber.grab(with_room(
+                            self.regions["cargo"], win32.game_rect()))
                         # Reading words is slow: only when the picture changed.
                         small = image[::4, ::4].astype("int16")
                         if (seen is None or seen.shape != small.shape
@@ -177,22 +217,24 @@ class ScreenReader(QThread):
                                 cargo = CargoReader(self._ores)
                             rows = cargo.read(image)
                             if rows:
+                                rows = held = fill_gaps(rows, held)
                                 self.cargoRead.emit(rows)
-                    if now >= next_rock and self._due("rock"):
-                        next_rock = now + self.ROCK_EVERY
-                        image = grabber.grab(self.regions["rock"])
+                    if (now >= next_rock and self._due("rock")
+                            and self._uncovered()):
+                        image = grabber.grab(with_room(
+                            self.regions["rock"], win32.game_rect()))
                         small = image[::3, ::3].astype("int16")
-                        if (rock != shown or view is None
+                        if (not rock.done or view is None
                                 or view.shape != small.shape
                                 or abs(small - view).mean() > 1.5):
                             view = small
                             if cargo is None:
                                 cargo = CargoReader(self._ores)
-                            last, rock = rock, parse_rock(cargo.lines(image))
-                            # Shown once two readings in a row agree.
-                            if rock and rock == last and rock != shown:
-                                shown = rock
-                                self.rockRead.emit(rock)
+                            if rock.feed(parse_rock(cargo.lines(image))):
+                                self.rockRead.emit(dict(rock.value))
+                        # A pause after each, so the scan number has its turn.
+                        next_rock = time.monotonic() + (
+                            self.ROCK_EVERY if rock.done else 0.3)
                 except Exception as exc:
                     self.failed.emit(f"Could not read the screen: {exc}")
                     self.msleep(3000)

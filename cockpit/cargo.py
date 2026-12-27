@@ -15,6 +15,7 @@ _NUMBER = r"\d{1,3}(?:[,.]\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?"
 _AMOUNT = re.compile(rf"({_NUMBER})\s*(m?c?SCU)\b", re.I)
 _PERCENT = re.compile(rf"({_NUMBER})\s*%")
 _QUALITY = re.compile(r"\bQ(?:UALITY|TY|LTY)?\s*[:.]?\s*(\d{1,4})\b", re.I)
+_LAST = re.compile(r"[A-Z)]\s*(\d{1,4})\s*$", re.I)     # "GOLD (ORE)  530"
 _PLAIN = re.compile(r"(?<![\d.,])(\d{1,4})(?![\d.,%])")
 
 
@@ -56,8 +57,11 @@ def parse(lines: list[str], ores: list[str]) -> list[dict]:
             # A table with a QUALITY heading: the bare whole number is it.
             plain = [n for n in _PLAIN.findall(rest) if int(n) <= 1000]
             value = plain[-1] if plain else ""
+        if not value and amount:
+            last = _LAST.search(rest)       # the mining laser's own list
+            value = last[1] if last and int(last[1]) <= 1000 else ""
         rows.append({"name": name, "quality": value,
-                     "amount": (f"{amount[1]} {amount[2].replace('scu', 'SCU')}"
+                     "amount": (f"{amount[1]} {amount[2].lower().replace('scu', 'SCU')}"
                                 if amount else
                                 f"{percent[1]}%" if percent else "")})
     return rows

@@ -10,7 +10,9 @@ Rectangle {
     property bool dim: false
     property color tone: danger ? "#e86a6a" : "#4fd1e0"
     property int size: 20
+    property bool holdable: false       // a longer press does something else
     signal tapped()
+    signal held()
     function fire() { if (action !== "") Bridge.act(action); tapped() }
 
     radius: 4
@@ -31,15 +33,16 @@ Rectangle {
     NumberAnimation {
         id: hold
         property real progress: 0
-        target: hold; property: "progress"; from: 0; to: 1; duration: 800
-        onFinished: { progress = 0; button.fire() }
+        property bool used: false
+        target: hold; property: "progress"; from: 0; to: 1; duration: button.danger ? 800 : 550
+        onFinished: { progress = 0; if (button.danger) button.fire(); else { used = true; button.held() } }
     }
     MouseArea {
         id: area
         anchors.fill: parent
-        onPressed: if (button.danger) hold.start()
+        onPressed: { hold.used = false; if (button.danger || button.holdable) hold.start() }
         onReleased: { hold.stop(); hold.progress = 0 }
         onCanceled: { hold.stop(); hold.progress = 0 }
-        onClicked: if (!button.danger) button.fire()
+        onClicked: if (!button.danger && !hold.used) button.fire()
     }
 }

@@ -41,8 +41,8 @@ Typing in a search box does borrow the keyboard until you leave the box.
 - **MFD**: four displays. The arrows turn each one to another page, and the app
   remembers them.
 - **Mining**: the ore you scanned and what is in it, whether your laser can break
-  the rock, every scan number with a search and stars for your targets, where to
-  mine each ore, and the ore on board with its quality.
+  the rock, how much SCU of each material is in it, the ore on board with its
+  quality, and every scan number with a search and stars for your targets.
 - **Ore Finder**: every ore with its price and scan number, by ship, ROC or hand.
   Tap one for its best places, what to look for on Nyx I, refinery bonuses and what
   to bring.
@@ -108,9 +108,14 @@ https://github.com/voidput/sc-gamedata-dumps and run
 
 Set your laser and modules once on the Mining tab. The app reads the rock's mass and
 resistance from your screen (**ROCK MASS** in **SETTINGS > SCREEN READING**) and shows
-the laser power it takes. Tap **ROCK ALONE** to switch to **WITH LASER** if the
+the laser power it takes. If you crafted your laser, hold it in the list and set how much
+stronger it is than a standard one. Tap **ROCK ALONE** to switch to **WITH LASER** if the
 resistance you see already includes your laser. The rule comes from players, not
 from CIG, so treat it as a good estimate.
+
+The **ROCK COMPOSITION** beside it uses the same area. Draw the box around the whole of the
+game's SCAN RESULTS, from MASS down to the last line under COMPOSITION, and it shows the
+SCU and quality of each material in the rock.
 
 ## Pips, scans and ore on board
 
@@ -122,7 +127,7 @@ for it by itself. Weapons, engines and shields get their counts, with empty slot
 outlines, and the **AVAILABLE** strip shows how many pips no system is using. If a ship's display is not found, draw a
 box around the whole of it with **POWER PIPS**.
 
-For the rest, tap **ROCK NUMBER**, **ORE ON BOARD** or **ROCK MASS** and drag a box around
+For the rest, tap **SCAN SIGNATURE**, **ORE ON BOARD** or **ROCK MASS** and drag a box around
 that part of the ship's display. Set the box again if the display moves on screen.
 
 ## Hauling

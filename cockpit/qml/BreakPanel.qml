@@ -5,12 +5,16 @@ import "fmt.js" as F
 Panel {
     id: panel
     property bool choosing: false       // the list of lasers and modules
+    property string crafting: ""        // the laser whose crafted power is set
+    readonly property int extra: Bridge.crafted[crafting] || 0
+    function signed(v) { return (v > 0 ? "+" : "") + v + "%" }
+    function power(laser) { return laser.max * (1 + (Bridge.crafted[laser.name] || 0) / 100) }
     readonly property var a: Bridge.advice
     readonly property var gear: Bridge.laser
     readonly property bool counted: Bridge.settings.laser_counted
     function percent(v) { return v === undefined || v < 0 ? "—" : F.num(v) + "%" }
-    title: choosing ? "YOUR LASER" : "CAN YOU BREAK IT?"; accent: a.have && !choosing ? a.color : "#4fd1e0"
-    note: choosing ? "MODULES " + gear.modules.length + " / " + gear.slots : ""
+    title: crafting ? "CRAFTED " + crafting.toUpperCase() : choosing ? "YOUR LASER" : "CAN YOU BREAK IT?"; accent: a.have && !choosing ? a.color : "#4fd1e0"
+    note: choosing && !crafting ? "HOLD A LASER IF IT IS CRAFTED   ·   MODULES " + gear.modules.length + " / " + gear.slots : ""
     ColumnLayout {
         visible: !panel.choosing
         anchors.fill: parent; spacing: 10
@@ -29,30 +33,42 @@ Panel {
                 Bar { id: track; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 12; value: panel.a.share || 0; fill: panel.a.color || "#4fd1e0" }
             }
             Column { visible: !panel.a.have; x: 16; y: 14; width: parent.width - 32; spacing: 6
-                Label { width: parent.width; text: Bridge.settings.areas.rock ? "Aim at a rock in mining mode." : "Set the area of the rock's mass and resistance once, and the answer shows here."; size: 18; color: "#8294a6"; wrapMode: Text.WordWrap }
+                Label { width: parent.width; text: Bridge.settings.areas.rock ? "Aim at a rock in mining mode." : "Set the ROCK MASS area once in Settings, under Screen reading."; size: 18; color: "#8294a6"; wrapMode: Text.WordWrap }
                 Label { width: parent.width; text: "Your laser breaks up to"; size: 18; color: "#c4d0dc" }
                 Repeater { model: panel.a.limits || []
                     Label { required property var modelData; text: F.num(modelData.mass) + " kg  at " + modelData.resistance + "% resistance"; size: 20; font.weight: Font.DemiBold } } }
         }
         RowLayout { Layout.fillWidth: true; Layout.preferredHeight: 60; Layout.maximumHeight: 60; spacing: 10
-            TouchButton { objectName: "chooseLaser"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3; text: (panel.gear.count > 1 ? panel.gear.count + " × " : "") + panel.gear.name; sub: panel.gear.modules.join(", ") || "Tap to change laser"; size: 19; onTapped: panel.choosing = true }
-            TouchButton { objectName: "counted"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2; text: panel.counted ? "WITH LASER" : "ROCK ALONE"; sub: "Resistance shown"; size: 17; onTapped: Bridge.toggleCounted() }
-            TouchButton { visible: !Bridge.settings.areas.rock && !Bridge.isDemo; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2; text: "SET AREA"; size: 17; tone: "#ffb020"; onTapped: Bridge.pickRegion("rock") } }
+            TouchButton { objectName: "chooseLaser"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 3; text: (panel.gear.count > 1 ? panel.gear.count + " × " : "") + panel.gear.name + (Bridge.crafted[panel.gear.name] ? "  " + panel.signed(Bridge.crafted[panel.gear.name]) : ""); sub: panel.gear.modules.join(", ") || "Tap to change laser"; size: 19; onTapped: panel.choosing = true }
+            TouchButton { objectName: "counted"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 2; text: panel.counted ? "WITH LASER" : "ROCK ALONE"; sub: "Resistance shown"; size: 17; onTapped: Bridge.toggleCounted() } }
         Label { text: "GADGET ON THE ROCK"; size: 14; color: "#6d7f91"; font.letterSpacing: 1 }
         GridLayout { Layout.fillWidth: true; Layout.preferredHeight: 122; Layout.maximumHeight: 122; columns: 3; rowSpacing: 8; columnSpacing: 8
             Repeater { model: Bridge.gadgets
                 TouchButton { required property var modelData; objectName: "gadget-" + modelData.name; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1; text: modelData.name; sub: modelData.about; size: 18; on: Bridge.gadget === modelData.name; onTapped: Bridge.setGadget(modelData.name) } } }
     }
     ColumnLayout {
-        visible: panel.choosing
+        visible: panel.choosing && !panel.crafting
         anchors.fill: parent; spacing: 8
         GridLayout { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: 5; columns: 3; rowSpacing: 6; columnSpacing: 6
             Repeater { model: Bridge.lasers
-                TouchButton { required property var modelData; objectName: "laser-" + modelData.name; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1; text: modelData.name; sub: "Size " + modelData.size + " · " + F.num(modelData.max); size: 16; on: panel.gear.name === modelData.name; onTapped: Bridge.setLaser(modelData.name) } }
+                TouchButton { required property var modelData; objectName: "laser-" + modelData.name; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1; text: modelData.name; holdable: true; sub: "Size " + modelData.size + " · " + F.num(panel.power(modelData)) + (Bridge.crafted[modelData.name] ? " (" + panel.signed(Bridge.crafted[modelData.name]) + ")" : ""); onHeld: { Bridge.setLaser(modelData.name); panel.crafting = modelData.name } size: 16; on: panel.gear.name === modelData.name; onTapped: Bridge.setLaser(modelData.name) } }
             TouchButton { objectName: "laserCount"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1; text: "× " + panel.gear.count; sub: "Lasers on the rock"; size: 18; tone: "#ffb020"; onTapped: Bridge.stepLasers() } }
         GridLayout { Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: 4; columns: 4; rowSpacing: 6; columnSpacing: 6
             Repeater { model: Bridge.modules
                 TouchButton { required property var modelData; objectName: "module-" + modelData.name; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1; text: modelData.name; size: 15; tone: modelData.active ? "#ffb020" : "#c77dff"; dim: panel.gear.slots === 0; on: panel.gear.modules.indexOf(modelData.name) >= 0; onTapped: Bridge.toggleModule(modelData.name) } } }
         TouchButton { objectName: "laserDone"; Layout.fillWidth: true; Layout.preferredHeight: 52; Layout.maximumHeight: 52; text: "DONE"; on: true; onTapped: panel.choosing = false }
+    }
+    ColumnLayout {
+        visible: panel.crafting !== ""
+        anchors.fill: parent; spacing: 16
+        Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; size: 19; color: "#c4d0dc"; text: "How much stronger is it than a standard one? The materials it was made from decide this." }
+        Label { objectName: "craftedPower"; text: panel.signed(panel.extra); size: 64; font.weight: Font.Bold; color: panel.extra < 0 ? "#ffb020" : "#5ed68a" }
+        Label { readonly property var laser: Bridge.lasers.find(l => l.name === panel.crafting); text: laser ? "Power " + F.num(panel.power(laser)) + "   ·   standard " + F.num(laser.max) : ""; size: 20 }
+        QualitySlider { objectName: "craftedSlider"; Layout.fillWidth: true; Layout.preferredHeight: 50; least: -36; most: 44; by: 1; value: panel.extra; shown: panel.signed(value); onMoved: function(value) { Bridge.setCrafted(panel.crafting, value) } }
+        Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; size: 17; color: "#8294a6"; text: "Not sure? Open this laser on the BLUEPRINTS tab and set the quality of its materials. Laser Power there is this number." }
+        Item { Layout.fillHeight: true }
+        RowLayout { Layout.fillWidth: true; Layout.preferredHeight: 60; Layout.maximumHeight: 60; spacing: 10
+            TouchButton { objectName: "craftedReset"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; text: "STANDARD"; dim: panel.extra === 0; onTapped: Bridge.setCrafted(panel.crafting, 0) }
+            TouchButton { objectName: "craftedDone"; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; text: "DONE"; on: true; onTapped: panel.crafting = "" } }
     }
 }

@@ -32,7 +32,10 @@ SHIELDS = {"front": "v_shield_raise_level_forward",
            "even": "v_shield_reset_level"}
 DEMO_ROOM = {"weapons": 8, "engines": 8, "shields": 10}
 DEMO_OUTPUT = 20                    # pips the demo ship can share out
-DEMO_ROCK = {"mass": 7400.0, "resistance": 41.0, "instability": 388.0}
+DEMO_ROCK = rocks.parse_rock([
+    "MASS: 7400", "RESISTANCE: 41%", "INSTABILITY: 388",
+    "COMPOSITION 3.04 SCU", "61.20% SAVRILIUM (ORE) 742",
+    "8.35% GOLD (ORE) 388", "30.45% INERT MATERIALS 0"])
 DEMO_PAID = dict(zip(gamelog.DEMO_CONTRACTS, (68_250, 45_000)))
 DEMO_CARGO = [{"name": "Savrilium", "amount": "4.25 SCU", "quality": "742"},
               {"name": "Gold", "amount": "1.50 SCU", "quality": "388"},
@@ -831,7 +834,9 @@ class Bridge(QObject):
 
     # -- can this rock be broken? --------------------------------------
     def _on_rock(self, rock: dict) -> None:
-        self._rock, self._gadget = rock, ""
+        if rock["mass"] != self._rock.get("mass"):
+            self._gadget = ""               # another rock
+        self._rock = rock
         self.rockChanged.emit()
 
     @Property("QVariantMap", notify=rockChanged)
@@ -841,7 +846,8 @@ class Bridge(QObject):
     @Property("QVariantMap", notify=rockChanged)
     def advice(self):
         return rocks.advise(self._rock, self.config["laser"], self._gadget,
-                            self.config["laser_counted"])
+                            self.config["laser_counted"],
+                            self.config["crafted"])
 
     @Property("QVariantMap", notify=rockChanged)
     def laser(self):
@@ -879,6 +885,17 @@ class Bridge(QObject):
     @Slot(str)
     def setLaser(self, name: str) -> None:
         self._save_laser(name=name)
+
+    @Property("QVariantMap", notify=rockChanged)
+    def crafted(self):
+        return rocks.clean_crafted(self.config["crafted"])
+
+    @Slot(str, int)
+    def setCrafted(self, name: str, percent: int) -> None:
+        """How much power crafting gave this laser, in percent."""
+        self.save("crafted", rocks.clean_crafted(
+            {**self.crafted, name: percent}))
+        self.rockChanged.emit()
 
     @Slot()
     def stepLasers(self) -> None:
@@ -977,14 +994,3 @@ class Bridge(QObject):
         return {"state": state, "source": source,
                 **mininginfo.finder_detail(self.live, self._ore)}
 
-    @Property("QVariantList", notify=placesChanged)
-    def places(self):
-        """Where to mine the chosen ore: Nyx I first, then the hotspots."""
-        rows = mininginfo.nyx_places(self._ore)
-        found = self.live.find(self._ore) if self._ore else None
-        for spot in (found.hotspots if found else [])[:12]:
-            rows.append({"title": spot.name, "right": f"{spot.abundance:g}%",
-                         "sub": " · ".join(bit for bit in
-                                           (spot.system, spot.kind,
-                                            spot.hazard) if bit)})
-        return rows

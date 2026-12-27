@@ -492,6 +492,19 @@ class AppTests(unittest.TestCase):
         self.tap("blueprintsOwned")
         self.assertEqual((book.mine, len(book.rows)), (False, everything))
 
+    def test_the_rock_calculator_lists_what_is_inside(self):
+        self.bridge.setTab("mining")
+        QTest.qWait(300)
+        parts = self.item("rockParts")
+        self.assertEqual(parts.property("count"), 3)
+        self.assertEqual(self.item("rockTotal").property("text"), "3.04 SCU")
+        self.tap("gadget-OptiMax")
+        self.bridge.reader.rockRead.emit(dict(self.bridge.rock))
+        self.assertEqual(self.bridge.gadget, "OptiMax")     # the same rock
+        self.bridge.reader.rockRead.emit(
+            {"mass": 7000.0, "resistance": 36.0, "instability": 214.0})
+        self.assertEqual((parts.property("count"), self.bridge.gadget), (0, ""))
+
     def test_contracts_show_on_flight(self):
         panel = self.item("flightContracts")
         self.assertTrue(wait(panel.isVisible))
@@ -521,6 +534,30 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: not body.property("injuries")))
         self.assertIn("Minor injury: left arm, tier 3",
                       [line["text"] for line in self.bridge.log])
+
+    def test_holding_a_laser_sets_its_crafted_power(self):
+        self.bridge.setTab("mining")
+        QTest.qWait(150)
+        self.tap("chooseLaser")
+        tile = self.item("laser-Helix I")
+        at = tile.mapToScene(QPointF(tile.width() / 2,
+                                     tile.height() / 2)).toPoint()
+        left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        QTest.mousePress(self.window, left, none, at)
+        QTest.qWait(900)
+        QTest.mouseRelease(self.window, left, none, at)
+        power = self.item("craftedPower")
+        self.assertTrue(power.isVisible())
+        self.assertEqual(self.bridge.laser["name"], "Helix I")
+        self.item("craftedSlider").moved.emit(20)
+        self.assertEqual(power.property("text"), "+20%")
+        self.assertEqual(Config(self.config.path)["crafted"], {"Helix I": 20})
+        self.tap("craftedReset")
+        self.assertEqual(self.bridge.crafted, {})
+        self.tap("craftedDone")
+        self.tap("laser-Pitman")                    # a tap only chooses
+        self.assertFalse(power.isVisible())
+        self.assertEqual(self.bridge.laser["name"], "Pitman")
 
     def test_break_advice_follows_laser_and_gadget(self):
         self.bridge.setTab("mining")

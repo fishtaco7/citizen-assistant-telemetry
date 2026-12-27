@@ -24,6 +24,7 @@ DEFAULTS: dict = {
     "cargo_region": None,           # the list of ore on board
     "rock_region": None,            # mass and resistance of a scanned rock
     "laser": {"name": "Arbor MH1", "count": 1, "modules": []},
+    "crafted": {},                  # laser -> percent of power from crafting
     "laser_counted": False,         # shown resistance has the laser in it
     "targets": [],                  # ores marked with a star
     "hauling": {},                  # hold, money, sorting and filters

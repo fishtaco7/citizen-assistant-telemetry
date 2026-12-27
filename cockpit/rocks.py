@@ -15,9 +15,15 @@ DATA = Path(__file__).with_name("data") / "rocks.json"
 POWER_PER_KG = 0.2
 TIGHT = 0.9                         # above this share it only just breaks
 MAX_LASERS = 3
+CRAFTED = (-36, 44)                # percent: two parts, each 0.8 to 1.2 times
 GOOD, WARN, BAD = "#5ed68a", "#ffb020", "#e86a6a"
 LABELS = ("mass", "resistance", "instability")
 _TOKEN = re.compile(r"[^\W\d_]+|-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?")
+
+_TOTAL = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*SCU\b", re.I)
+_PART = re.compile(r"(\d{1,3}(?:\.\d ?\d?)?)\s*(?:%|(?<=\.\d\d)\s)\s*"
+                   r"([A-Z][A-Z' ]{2,})(?:\([A-Z ]*\)?)?\s*(\d{1,4})?\s*$",
+                   re.I)
 
 
 @lru_cache(maxsize=1)
@@ -73,10 +79,20 @@ def clean_setup(setup: dict) -> dict:
             "modules": modules[:laser["slots"]]}
 
 
-def _force(setup: dict) -> tuple[float, float, float]:
+def clean_crafted(crafted) -> dict:
+    """laser -> percent of extra power, for the lasers that have any."""
+    least, most = CRAFTED
+    return {name: max(least, min(most, int(percent)))
+            for name, percent in (crafted.items()
+                                  if isinstance(crafted, dict) else ())
+            if _named("lasers", name) and isinstance(percent, (int, float))
+            and int(percent)}
+
+
+def _force(setup: dict, crafted: float) -> tuple[float, float, float]:
     """(lowest power, full power, resistance factor) of the whole setup."""
     laser = _named("lasers", setup["name"])
-    power, resistance = 1.0, 1 + laser["resistance"] / 100
+    power, resistance = 1 + crafted / 100, 1 + laser["resistance"] / 100
     for name in setup["modules"]:
         module = _named("modules", name)
         power *= 1 + module["power"] / 100
@@ -91,11 +107,12 @@ def _needed(mass: float, resistance: float) -> float:
 
 
 def advise(rock: dict, setup: dict, gadget: str = "",
-           counted: bool = False) -> dict:
+           counted: bool = False, crafted: dict | None = None) -> dict:
     """The verdict. ``counted``: the resistance shown already has the laser in
     it, as in the turret of a mining ship."""
     setup = clean_setup(setup)
-    lowest, full, factor = _force(setup)
+    lowest, full, factor = _force(
+        setup, clean_crafted(crafted).get(setup["name"], 0))
     factor = 1.0 if counted else factor
 
     def share(name: str) -> float:
@@ -129,22 +146,107 @@ def advise(rock: dict, setup: dict, gadget: str = "",
             "color": color, "text": text, "breaks": part <= 1}
 
 
+def _material(text: str) -> str:
+    """The material a line names, also with a letter or two misread."""
+    text = "".join(text.split()).title()
+    if difflib.get_close_matches(text, ("Inertmaterials",), 1, 0.7):
+        return "Inert materials"
+    return next(iter(difflib.get_close_matches(text, tables()["ores"],
+                                               1, 0.75)), text)
+
+
+def parse_parts(lines: list[str], mass: float) -> dict:
+    """The COMPOSITION list: every material with its share as SCU.
+
+    Empty unless the shares add up to the whole rock and its size suits its
+    mass, so that a misread digit is never turned into an amount.
+    """
+    total, rows = 0.0, []
+    for line in lines:
+        size = _TOTAL.search(line)
+        part = None if size else _PART.search(line)
+        if part:
+            name = _material(part[2])
+            inert = name == "Inert materials"
+            rows.append({"name": name, "inert": inert,
+                         "percent": float(part[1].replace(" ", "")),
+                         "quality": "" if inert else part[3] or ""})
+        elif size and not total:
+            total = float(size[1].replace(",", ""))
+    if (not total or not 200 <= mass / total <= 20000
+            or abs(sum(row["percent"] for row in rows) - 100) > 0.5):
+        return {}
+    for row in rows:
+        row["scu"] = round(total * row["percent"] / 100, 2)
+    rows.sort(key=lambda row: (row["inert"], -row["percent"]))
+    return {"total": total, "parts": rows}
+
+
 def parse_rock(lines: list[str]) -> dict | None:
-    """Mass, resistance and instability from the lines of a scan readout."""
+    """Mass, resistance and instability from the lines of a scan readout.
+
+    A laser or gadget on the rock puts its effect before the value, as in
+    "RESISTANCE: -51% 3%", so the last number of a line is the one.
+    """
     found: dict = {}
     waiting = ""
     for line in lines:
+        here = ""                       # what this line has given a value
         for token in _TOKEN.findall(line):
             if token[0].isalpha():
                 match = (difflib.get_close_matches(token.casefold(), LABELS,
                                                    1, 0.78)
                          if len(token) > 3 else [])
                 waiting = match[0] if match else waiting
-            elif waiting:
-                found.setdefault(waiting, float(token.replace(",", "")))
+            elif waiting or here:
+                if waiting and waiting not in found:
+                    here = waiting
+                if here:
+                    found[here] = float(token.replace(",", ""))
                 waiting = ""
     if (not found.get("mass") or "resistance" not in found
             or not 0 <= found["resistance"] <= 100):
         return None
     return {"mass": found["mass"], "resistance": found["resistance"],
-            "instability": found.get("instability", -1)}
+            "instability": found.get("instability", -1),
+            **parse_parts(lines, found["mass"])}
+
+
+class RockSettler:
+    """Trusts what two readings agree on, as single ones have slips.
+
+    The numbers must agree in a row, because a laser changes them. A rock's
+    materials never change, so for those the reading seen most often counts.
+    """
+
+    def __init__(self):
+        self._last, self._seen = None, {}
+        self.value: dict = {}
+
+    @property
+    def done(self) -> bool:
+        return "parts" in self.value
+
+    def feed(self, rock: dict | None) -> bool:
+        """True when there is something new to show."""
+        if not rock:
+            self._last = None
+            return False
+        numbers = {name: rock[name] for name in LABELS}
+        sure, self._last = numbers == self._last, numbers
+        value = dict(self.value)
+        if sure:
+            if numbers["mass"] != value.get("mass"):
+                value, self._seen = {}, {}          # another rock
+            value.update(numbers)
+        if "parts" in rock and rock["mass"] == value.get("mass"):
+            key = str((rock["total"], rock["parts"]))
+            count = self._seen.get(key, (0,))[0] + 1
+            self._seen[key] = (count, rock["total"], rock["parts"])
+            best = max(self._seen.values(), key=lambda seen: seen[0])
+            if best[0] > 1:
+                value.update(total=best[1], parts=best[2])
+        if value == self.value:
+            return False
+        self.value = value
+        return True

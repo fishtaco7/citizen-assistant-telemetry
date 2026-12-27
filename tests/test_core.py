@@ -28,8 +28,9 @@ from cockpit.main import is_edge
 from cockpit.mining import MiningData
 from cockpit.pips import (PipFinder, PipReader, PipSettler, parse_output, read_output,
                           read_pips)
-from cockpit.rocks import advise, clean_setup, facts, parse_rock
-from cockpit.scanner import Settler
+from cockpit.rocks import (RockSettler, advise, clean_crafted,
+                           clean_setup, facts, parse_rock)
+from cockpit.scanner import Settler, fill_gaps, with_room
 
 PROFILE = """<ActionMaps><ActionProfiles profileName="default">
 <actionmap name="spaceship_power">
@@ -718,6 +719,32 @@ class CargoTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows],
                          ["Hephaestanite", "Gold", "Savrilium"])
 
+    def test_the_mining_lasers_own_list(self):
+        rows = parse_ore(["0.37 ScU  TUNGSTEN (ORE)  530",
+                          "0.26 SCU  INERT MATERIALS  0"], self.ores)
+        self.assertEqual(rows, [{"name": "Tungsten", "amount": "0.37 SCU",
+                                 "quality": "530"}])
+
+    def test_a_line_that_slides_off_keeps_what_was_read(self):
+        def row(name, amount="", quality=""):
+            return {"name": name, "amount": amount, "quality": quality}
+        before = [row("Tungsten", "7.06 SCU", "363"),
+                  row("Laranite", "0.47 SCU", "510")]
+        now = [row("Tungsten", "7.50 SCU", "363"), row("Laranite")]
+        self.assertEqual(fill_gaps(now, before), [now[0], before[1]])
+        self.assertEqual(fill_gaps([row("Gold")], before), [row("Gold")])
+        self.assertEqual(fill_gaps(now, []), now)
+
+    def test_the_box_gets_room_but_stays_inside_the_game(self):
+        game = {"left": 0, "top": 0, "width": 5120, "height": 2160}
+        box = {"left": 3291, "top": 1836, "width": 480, "height": 324}
+        self.assertEqual(with_room(box, game),
+                         {"left": 3243, "top": 1788, "width": 576,
+                          "height": 372})
+        self.assertGreater(with_room(box)["height"], 500)
+        away = {**box, "left": 9000}
+        self.assertEqual(with_room(away, game), away)
+
     def test_words_on_one_line_stay_together(self):
         self.assertEqual(group_lines([(200, 11, 20, "742"), (5, 10, 20, "Gold"),
                                       (5, 40, 20, "Iron")]),
@@ -954,6 +981,17 @@ class RockTests(unittest.TestCase):
                          ["breaks"])
         self.assertFalse(advise({}, self.ARBOR)["have"])
 
+    def test_a_crafted_laser_is_stronger(self):
+        rock, setup = {"mass": 7000, "resistance": 0}, {"name": "Helix I"}
+        plain = advise(rock, setup)["share"]
+        made = advise(rock, setup, crafted={"Helix I": 25})["share"]
+        self.assertAlmostEqual(made, plain / 1.25)
+        self.assertEqual(advise(rock, setup, crafted={"Pitman": 25})["share"],
+                         plain)                         # another laser
+        self.assertEqual(clean_crafted({"Helix I": 900, "Pitman": 0, "?": 5,
+                                        "Lancet MH1": "x"}), {"Helix I": 44})
+        self.assertEqual(clean_crafted(None), {})
+
     def test_a_setup_never_has_more_modules_than_slots(self):
         self.assertEqual(clean_setup({"name": "gone", "count": "x",
                                       "modules": ["Surge", "?", "Brandt"]}),
@@ -967,6 +1005,55 @@ class RockTests(unittest.TestCase):
         self.assertEqual(parse_rock(["MASS", "7250.5", "RESISTANCE", "36 %",
                                      "INSTABILITY", "214.04"]), want)
         self.assertIsNone(parse_rock(["MASS: 7000"]))
+
+    SCAN = ["TUNGSTEN (ORE)", "MASS:  117704", "RESISTANCE:  6%",
+            "INSTABILITY:  46.42", "COMPOSITION  48.31 SCU",
+            "SER  8.61%  LARANITE (RAW)  510", "14.65%  TUNGSTEN(ORE)  902",
+            "68.12%  TUNGSTEN (ORE)  363", "8.60%  INERTMATERIALS"]
+
+    def test_works_out_the_scu_of_each_material(self):
+        rock = parse_rock(self.SCAN)
+        self.assertEqual((rock["mass"], rock["total"]), (117704, 48.31))
+        self.assertEqual([(part["name"], part["quality"], part["scu"])
+                          for part in rock["parts"]],
+                         [("Tungsten", "363", 32.91), ("Tungsten", "902", 7.08),
+                          ("Laranite", "510", 4.16),
+                          ("Inert materials", "", 4.15)])
+
+    def test_a_lasered_rock_with_misread_letters(self):
+        lines = ["MASS:  117704", "RESISTANCE:  -51%  3%",
+                 "INSTABILITY:  +100%  92.85", "IMPOUBE",
+                 "COMPOSITION  48.31 ScU", "8.6 1%  LArANIT E (rAW)  510",
+                 "14.65%  TUNGSTENE(ORE) 902", "68.12%TUNGSTELI(ORE)   363",
+                 "8.60  NERT MATERIALS"]
+        rock, clean = parse_rock(lines), parse_rock(self.SCAN)
+        self.assertEqual((rock["resistance"], rock["instability"]), (3, 92.85))
+        self.assertEqual(rock["parts"], clean["parts"])
+
+    def test_a_slip_does_not_change_what_is_shown(self):
+        settler, clean = RockSettler(), parse_rock(self.SCAN)
+        slip = parse_rock([line.replace("363", "303") for line in self.SCAN])
+        self.assertFalse(settler.feed(clean))
+        self.assertTrue(settler.feed(clean))            # the numbers
+        settler.feed(slip)
+        settler.feed(clean)
+        self.assertEqual(settler.value, clean)
+        for reading in (slip, None, {**clean, "mass": 1177041.0}, clean):
+            self.assertFalse(settler.feed(reading))
+        other = {"mass": 9000.0, "resistance": 5.0, "instability": 20.0}
+        settler.feed(other)
+        self.assertTrue(settler.feed(other))
+        self.assertEqual(settler.value, other)          # no old materials
+
+    def test_a_misread_composition_gives_no_amounts(self):
+        for good, bad in (("68.12%", "63.12%"), ("48.31", "4831"),
+                          ("8.61%", "")):
+            lines = [line.replace(good, bad) for line in self.SCAN]
+            rock = parse_rock(lines)
+            self.assertEqual(rock["mass"], 117704)      # still of use
+            self.assertNotIn("parts", rock)
+
+    def test_other_text_is_no_rock(self):
         self.assertIsNone(parse_rock(["COMPOSITION", "GOLD 34%"]))
 
     def test_every_ship_ore_has_facts(self):

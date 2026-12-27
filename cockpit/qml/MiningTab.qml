@@ -47,8 +47,8 @@ RowLayout {
             }
             Column { visible: !tab.scan.found; width: parent.width; spacing: 12
                 Label { text: "NO SCAN YET"; size: 44; font.weight: Font.Bold; color: "#3a4754" }
-                Label { width: parent.width; size: 20; color: "#8294a6"; wrapMode: Text.WordWrap; text: !Bridge.settings.areas.scan ? "Set the area of the rock number once, and scans show up here." : !Bridge.settings.auto_read ? "Reading is off. Turn it on in Settings, under Screen reading." : "Scan a rock in the game." }
-                TouchButton { visible: !Bridge.settings.areas.scan && !Bridge.isDemo; width: 260; height: 60; text: "SET SCAN AREA"; onTapped: Bridge.pickRegion("scan") } }
+                Label { width: parent.width; size: 20; color: "#8294a6"; wrapMode: Text.WordWrap; text: !Bridge.settings.areas.scan ? "Set the SCAN SIGNATURE area once in Settings, under Screen reading." : !Bridge.settings.auto_read ? "Reading is off. Turn it on in Settings, under Screen reading." : "Scan a rock in the game." }
+ }
         }
         GridLayout {
             Layout.fillWidth: true; Layout.preferredHeight: 186; Layout.maximumHeight: 186; columns: 3; rowSpacing: 8; columnSpacing: 8
@@ -58,6 +58,55 @@ RowLayout {
         }
     }
     BreakPanel { Layout.preferredWidth: 560; Layout.maximumWidth: 560; Layout.fillHeight: true }
+    ColumnLayout {
+        Layout.preferredWidth: 540; Layout.maximumWidth: 540; Layout.fillHeight: true; spacing: 14
+        Panel {
+            id: calculator
+            readonly property var parts: Bridge.rock.parts || []
+            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: 3; title: "ROCK COMPOSITION"; icon: "sliders"; accent: "#5ed68a"
+            RowLayout { id: sum; visible: calculator.parts.length > 0; width: parent.width; height: 48
+                Label { objectName: "rockTotal"; text: (Bridge.rock.total || 0).toFixed(2) + " SCU"; size: 34; font.weight: Font.Bold; color: "#5ed68a" }
+                Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: "in " + F.num(Bridge.rock.mass) + " kg"; size: 18; color: "#8294a6" } }
+            ListView {
+                objectName: "rockParts"
+                anchors { fill: parent; topMargin: 54 } clip: true; spacing: 5; model: calculator.parts
+                delegate: Rectangle {
+                    id: share
+                    required property var modelData
+                    width: ListView.view.width; height: 42; radius: 6; color: "#0f171f"; opacity: modelData.inert ? 0.6 : 1
+                    RowLayout { anchors { fill: parent; leftMargin: 12; rightMargin: 12 } spacing: 8
+                        Label { Layout.fillWidth: true; Layout.preferredWidth: 4; text: share.modelData.name; size: 19; font.weight: Font.DemiBold }
+                        Label { Layout.fillWidth: true; Layout.preferredWidth: 2; text: share.modelData.quality ? "Q " + share.modelData.quality : ""; size: 17; color: F.level(Number(share.modelData.quality) / 1000) }
+                        Label { Layout.fillWidth: true; Layout.preferredWidth: 2; horizontalAlignment: Text.AlignRight; text: share.modelData.percent + "%"; size: 17; color: "#8294a6" }
+                        Label { Layout.fillWidth: true; Layout.preferredWidth: 3; horizontalAlignment: Text.AlignRight; text: share.modelData.scu.toFixed(2) + " SCU"; size: 19; font.weight: Font.DemiBold; color: share.modelData.inert ? "#8294a6" : "#5ed68a" } }
+                }
+            }
+            Label { visible: calculator.parts.length === 0; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 6; size: 19; color: "#8294a6"
+                text: !Bridge.settings.areas.rock ? "Set the ROCK MASS area once in Settings, under Screen reading: from MASS down to the last material." : Bridge.rock.mass ? "The materials could not be read. The area has to reach from MASS down to the last line under COMPOSITION." : "Aim at a rock in mining mode." }
+        }
+        Panel {
+            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: 2; title: "ON BOARD"; accent: "#ffb020"
+            TouchButton { visible: Bridge.cargo.length > 0; anchors.right: parent.right; y: -42; width: 90; height: 38; text: "CLEAR"; size: 15; tone: "#8294a6"; onTapped: Bridge.clearCargo() }
+            ListView {
+                anchors.fill: parent; clip: true; spacing: 6; model: Bridge.cargo
+                delegate: Rectangle {
+                    id: lump
+                    required property var modelData
+                    readonly property real part: Number(modelData.quality) / 1000
+                    width: ListView.view.width; height: 50; radius: 6; color: "#0f171f"
+                    RowLayout { anchors.fill: parent
+                        Label { Layout.fillWidth: true; Layout.preferredWidth: 3; leftPadding: 12; text: lump.modelData.name; size: 19; font.weight: Font.DemiBold }
+                        Label { Layout.fillWidth: true; Layout.preferredWidth: 2; text: lump.modelData.amount || "—"; size: 18 }
+                        Column { Layout.fillWidth: true; Layout.preferredWidth: 3; spacing: 3
+                            Label { text: lump.modelData.quality ? "Quality " + lump.modelData.quality : "—"; size: 17; font.weight: Font.DemiBold; color: lump.modelData.quality ? F.level(lump.part) : "#6d7f91" }
+                            Bar { visible: lump.modelData.quality !== ""; width: parent.width - 16; height: 5; value: lump.part; fill: F.level(lump.part) } } }
+                    MouseArea { anchors.fill: parent; onClicked: Bridge.showOre(lump.modelData.name) }
+                }
+            }
+            Label { visible: Bridge.cargo.length === 0; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 6; size: 19; color: "#8294a6"
+                text: Bridge.settings.areas.cargo ? "Show your mined ore on a ship display while in mining mode." : "The game does not share this, so it is read from your ship's display. Set the ORE ON BOARD area once in Settings, under Screen reading." }
+        }
+    }
     Panel {
         id: table
         property string show: "all"
@@ -114,46 +163,5 @@ RowLayout {
             }
         }
         Label { y: 92; visible: list.count === 0; width: parent.width; wrapMode: Text.WordWrap; size: 19; color: "#6d7f91"; text: table.show === "targets" && !table.wanted ? "No targets yet. Tap the star of an ore you are after." : "Nothing found" }
-    }
-    ColumnLayout {
-        Layout.preferredWidth: 500; Layout.maximumWidth: 500; Layout.fillHeight: true; spacing: 14
-        Panel {
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: 1; title: "WHERE TO MINE"; note: Bridge.ore.toUpperCase(); accent: "#5ed68a"
-            ListView {
-                anchors.fill: parent; clip: true; spacing: 6; model: Bridge.places
-                delegate: Rectangle {
-                    required property var modelData
-                    width: ListView.view.width; height: 56; radius: 6; color: "#0f171f"
-                    Label { x: 12; y: 5; width: parent.width - 110; text: modelData.title; size: 19; font.weight: Font.DemiBold }
-                    Label { x: 12; y: 30; width: parent.width - 24; text: modelData.sub; size: 15; color: "#8294a6" }
-                    Label { anchors { right: parent.right; rightMargin: 12 } y: 5; text: modelData.right; size: 19; color: "#5ed68a" }
-                }
-            }
-            Label { visible: Bridge.places.length === 0; width: parent.width; wrapMode: Text.WordWrap; text: Bridge.ore ? "Loading locations…" : "Scan a rock or tap an ore."; size: 19; color: "#6d7f91" }
-        }
-        Panel {
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: 1; title: "ON BOARD"; accent: "#ffb020"
-            Row { anchors.right: parent.right; y: -42; spacing: 6
-                TouchButton { visible: Bridge.cargo.length > 0; width: 90; height: 38; text: "CLEAR"; size: 15; tone: "#8294a6"; onTapped: Bridge.clearCargo() }
-                TouchButton { width: 130; height: 38; text: Bridge.settings.areas.cargo ? "CHANGE AREA" : "SET AREA"; size: 15; onTapped: Bridge.pickRegion("cargo") } }
-            ListView {
-                anchors.fill: parent; clip: true; spacing: 6; model: Bridge.cargo
-                delegate: Rectangle {
-                    id: lump
-                    required property var modelData
-                    readonly property real part: Number(modelData.quality) / 1000
-                    width: ListView.view.width; height: 50; radius: 6; color: "#0f171f"
-                    RowLayout { anchors.fill: parent
-                        Label { Layout.fillWidth: true; Layout.preferredWidth: 3; leftPadding: 12; text: lump.modelData.name; size: 19; font.weight: Font.DemiBold }
-                        Label { Layout.fillWidth: true; Layout.preferredWidth: 2; text: lump.modelData.amount || "—"; size: 18 }
-                        Column { Layout.fillWidth: true; Layout.preferredWidth: 3; spacing: 3
-                            Label { text: lump.modelData.quality ? "Quality " + lump.modelData.quality : "—"; size: 17; font.weight: Font.DemiBold; color: lump.modelData.quality ? F.level(lump.part) : "#6d7f91" }
-                            Bar { visible: lump.modelData.quality !== ""; width: parent.width - 16; height: 5; value: lump.part; fill: F.level(lump.part) } } }
-                    MouseArea { anchors.fill: parent; onClicked: Bridge.showOre(lump.modelData.name) }
-                }
-            }
-            Label { visible: Bridge.cargo.length === 0; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 6; size: 19; color: "#8294a6"
-                text: Bridge.settings.areas.cargo ? "Show your mined ore on a ship display while in mining mode." : "The game does not share this, so it is read from your ship's display. Set the area of that list once." }
-        }
     }
 }

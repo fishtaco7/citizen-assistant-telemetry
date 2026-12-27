@@ -4,7 +4,9 @@ Item {
     id: slider
     property int value: 0
     property int least: 0
-    readonly property int most: 1000
+    property int most: 1000
+    property int by: 10                 // what a drag snaps to
+    property string shown: value
     signal moved(int value)
     height: 50
     component Step: Rectangle {
@@ -19,7 +21,7 @@ Item {
     }
     Step { id: less; text: "−"; by: -1 }
     Step { id: more; text: "+"; anchors { right: number.left; rightMargin: 8 } }
-    Label { id: number; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 74; horizontalAlignment: Text.AlignRight; text: slider.value; size: 28; font.weight: Font.Bold }
+    Label { id: number; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 74; horizontalAlignment: Text.AlignRight; text: slider.shown; size: 28; font.weight: Font.Bold }
     Item {
         id: track
         anchors { left: less.right; right: more.left; leftMargin: 24; rightMargin: 24; top: parent.top; bottom: parent.bottom }
@@ -30,7 +32,7 @@ Item {
         MouseArea {
             id: drag
             anchors { fill: parent; leftMargin: -20; rightMargin: -20 } preventStealing: true
-            function go(x) { var raw = slider.least + (x - 20) / track.width * (slider.most - slider.least); slider.moved(Math.max(slider.least, Math.min(slider.most, Math.round(raw / 10) * 10))) }
+            function go(x) { var raw = slider.least + (x - 20) / track.width * (slider.most - slider.least); slider.moved(Math.max(slider.least, Math.min(slider.most, Math.round(raw / slider.by) * slider.by))) }
             onPressed: function(touch) { go(touch.x) }
             onPositionChanged: function(touch) { go(touch.x) }
         }

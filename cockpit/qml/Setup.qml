@@ -116,7 +116,7 @@ Rectangle {
             Choice { Layout.maximumWidth: 1300; title: "Read the game screen"; key: "auto_read"; text: "The game does not report pips, rocks or mined ore. Pips are found by themselves while a ship display shows Power Management. The rest is read from the boxes you set below." }
             Choice { Layout.maximumWidth: 1300; title: "Read the game's log"; key: "game_log"; text: "Your weapons, armour, injuries, contracts and refinery orders come from the log file the game writes on this PC. It is only read." }
             RowLayout { Layout.maximumWidth: 1300; Layout.preferredHeight: 110; Layout.maximumHeight: 110; spacing: 12
-                Repeater { model: [["ROCK NUMBER", "scan"], ["ORE ON BOARD", "cargo"], ["ROCK MASS", "rock"], ["POWER PIPS", "pips"], ["POWER OUTPUT", "output"]]
+                Repeater { model: [["SCAN SIGNATURE", "scan"], ["ORE ON BOARD", "cargo"], ["ROCK MASS", "rock"], ["POWER PIPS", "pips"], ["POWER OUTPUT", "output"]]
                     TouchButton { required property var modelData; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; size: 22; text: modelData[0]; on: !!setup.s.areas[modelData[1]]; sub: on ? "AREA SET" : /^POWER/.test(modelData[0]) ? "AUTOMATIC" : "SET AREA"; onTapped: Bridge.pickRegion(modelData[1]) } } }
             Words { Layout.maximumWidth: 1300; text: "Tap one and drag a box around that part of the ship's display on your game screen. The two POWER boxes are only a spare, for a ship whose display is not found. Only the game's own window is looked at, and pictures are not kept." }
             Item { Layout.fillHeight: true } } }

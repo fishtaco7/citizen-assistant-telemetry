@@ -456,6 +456,33 @@ class ShipChangeTests(unittest.TestCase):
                                      "shields": 0}])
 
 
+class VoiceTests(unittest.TestCase):
+    def test_every_warning_is_recorded(self):
+        import wave
+        from cockpit import alerts
+        for key in KEYS:
+            with wave.open(str(alerts.VOICE / f"{key}.wav")) as file:
+                seconds = file.getnframes() / file.getframerate()
+                sound = np.frombuffer(file.readframes(file.getnframes()), "<i2")
+            self.assertTrue(0.3 < seconds < 2.5, key)
+            self.assertGreater(np.abs(sound).max(), 15000, key)
+
+    def test_windows_speaks_when_chosen_or_without_a_recording(self):
+        from cockpit import alerts
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict("sys.modules", winsound=mock.MagicMock()):
+            sounder = alerts.Sounder(Path(folder))
+            sounder._quiet = False
+            with mock.patch.object(sounder, "_say") as say, \
+                    mock.patch.object(sounder, "_speak") as speak:
+                for recorded, windows, by_windows in (
+                        (True, False, 0), (True, True, 1), (False, False, 1)):
+                    say.reset_mock()
+                    speak.return_value = recorded
+                    sounder.play("fuel", 0.1, "Low fuel", windows)
+                    self.assertEqual(say.call_count, by_windows)
+
+
 class LoudnessTests(unittest.TestCase):
     def test_full_volume_is_half_of_what_the_tone_can_be(self):
         from cockpit import alerts

@@ -193,7 +193,8 @@ class Bridge(QObject):
         self._slow.timeout.connect(self._reload_keys)
         self._slow.start(3000)
         if config["alert_voice"]:
-            QTimer.singleShot(1500, self, self.sounder.warm_up)
+            QTimer.singleShot(1500, self, lambda: self.sounder.warm_up(
+                config["alert_windows"]))
 
     def close(self) -> None:
         self.sounder.stop()
@@ -480,7 +481,8 @@ class Bridge(QObject):
                 if changed:
                     self.sounder.play(
                         name, self.config["alert_volume"],
-                        spoken if self.config["alert_voice"] else "")
+                        spoken if self.config["alert_voice"] else "",
+                        self.config["alert_windows"])
         if not shown:
             self.sounder.stop()
         self.alertChanged.emit()
@@ -696,7 +698,8 @@ class Bridge(QObject):
     def settings(self):
         values = {key: self.config[key] for key in
                   ("auto_switch", "key_presses", "auto_read", "mfds", "deck",
-                   "screen", "alert_volume", "alert_voice", "ship_motion",
+                   "screen", "alert_volume", "alert_voice",
+                   "alert_windows", "ship_motion",
                    "service_card", "clock_24h", "game_log",
                    "targets", "laser_counted")}
         values["alerts"] = {key: self.config["alerts"].get(key, True)

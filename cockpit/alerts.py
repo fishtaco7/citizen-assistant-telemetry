@@ -163,6 +163,7 @@ TONES = {"missile": ((950, 1500, .11), (0, 0, .03), (950, 1500, .11),
                       (0, 0, .03), (784, 784, .26))}
 
 
+VOICE = Path(__file__).parent / "voice"     # recorded by tools/make_voice.py
 LOUDEST = 0.5                       # what 100% in the settings stands for
 
 
@@ -184,11 +185,12 @@ class Sounder:
 
     def __init__(self, folder: Path):
         self._folder = folder
-        self._voice = None
+        self._voice = self._clip = None
         self._quiet = (sys.platform != "win32"
                        or os.environ.get("QT_QPA_PLATFORM") == "offscreen")
 
-    def play(self, key: str, volume: float, spoken: str = "") -> None:
+    def play(self, key: str, volume: float, spoken: str = "",
+             windows: bool = False) -> None:
         self.stop()
         volume *= LOUDEST
         if self._quiet or volume <= 0:
@@ -209,18 +211,42 @@ class Sounder:
                                | (winsound.SND_LOOP if repeats else 0))
         except (OSError, RuntimeError):
             pass
-        if spoken:
+        if spoken and (windows or not self._speak(key, volume)):
             self._say(spoken, volume)
 
-    def warm_up(self) -> None:
+    def warm_up(self, windows: bool = False) -> None:
         """Load the voice ahead of time, so the first warning isn't late."""
-        if self._voice is None and not self._quiet:
+        if self._quiet:
+            return
+        if not windows:
+            if self._clip is None:
+                from PySide6.QtMultimedia import QSoundEffect
+                self._clip = QSoundEffect()
+        elif self._voice is None:
             from PySide6.QtTextToSpeech import QTextToSpeech
             self._voice = QTextToSpeech()
 
+    def _speak(self, key: str, volume: float) -> bool:
+        """Play the app's own voice; False when that is not possible."""
+        path = VOICE / f"{key}.wav"
+        if not path.exists():
+            return False
+        try:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtMultimedia import QMediaDevices
+            self.warm_up()
+            self._clip.setAudioDevice(QMediaDevices.defaultAudioOutput())
+            self._clip.setSource(QUrl.fromLocalFile(str(path)))
+            # The recordings are softer than the tones they have to top.
+            self._clip.setVolume(min(1.0, volume * 2))
+            self._clip.play()
+            return True
+        except Exception:
+            return False
+
     def _say(self, text: str, volume: float) -> None:
         try:
-            self.warm_up()
+            self.warm_up(windows=True)
             self._voice.setVolume(min(1.0, volume * 1.3))
             self._voice.say(text)
         except Exception:
@@ -230,3 +256,5 @@ class Sounder:
         if not self._quiet:
             import winsound
             winsound.PlaySound(None, 0)
+        if self._clip is not None:
+            self._clip.stop()

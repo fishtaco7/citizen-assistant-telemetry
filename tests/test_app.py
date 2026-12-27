@@ -365,8 +365,9 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: self.bridge.alert.get("key")
                              == "missile"))
         self.assertFalse(self.bridge.alert["test"])
-        self.assertEqual(played, [("lock", 0.6, "Missile lock"),
-                                  ("missile", 0.6, "Incoming missile")])
+        self.assertEqual(played, [("lock", 0.6, "Missile lock", False),
+                                  ("missile", 0.6, "Incoming missile",
+                                   False)])
         self.press(1280, 150)
         self.assertEqual(self.bridge.alert, {})
         QTest.qWait(300)
@@ -388,7 +389,7 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: self.bridge.alert.get("detail")
                              == "Levski, Ruin Station"))
         self.assertEqual(played, [("refinery", 0.6,
-                                   "Refinery order complete")])
+                                   "Refinery order complete", False)])
         self.press(1280, 150)
         QTest.qWait(300)
         self.assertEqual(self.bridge.alert, {})
@@ -435,6 +436,10 @@ class AppTests(unittest.TestCase):
         self.bridge.silenceAlert()
         self.tap("louder")
         self.assertEqual(self.config["alert_volume"], 0.7)
+        self.tap("voice-windows")
+        self.assertTrue(self.config["alert_windows"])
+        self.tap("voice-own")
+        self.assertFalse(self.config["alert_windows"])
         self.tap("alert-missile")
         self.assertFalse(self.bridge.settings["alerts"]["missile"])
         self.game.warnings["misl"] = 6

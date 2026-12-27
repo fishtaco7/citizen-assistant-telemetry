@@ -80,6 +80,10 @@ Rectangle {
                         Bar { Layout.fillWidth: true; value: setup.s.alert_volume } }
                     TouchButton { objectName: "louder"; Layout.preferredWidth: 96; Layout.preferredHeight: 76; text: "+"; size: 34; onTapped: Bridge.save("alert_volume", Math.min(1, Math.round(setup.s.alert_volume * 10 + 1) / 10)) } }
                 Choice { title: "Spoken words"; key: "alert_voice"; text: "Says the warning over the tone." }
+                RowLayout { visible: setup.s.alert_voice; spacing: 10
+                    Repeater { model: [["COCKPIT RADIO", false], ["WINDOWS", true]]
+                        TouchButton { required property var modelData; objectName: modelData[1] ? "voice-windows" : "voice-own"; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 60; size: 18; text: modelData[0]
+                            on: setup.s.alert_windows === modelData[1]; onTapped: Bridge.save("alert_windows", modelData[1]) } } }
                 Words { size: 17; color: "#8294a6"; text: "The most urgent warning shows first. Touch it to silence it until it has passed." }
                 Item { Layout.fillHeight: true } } } }
     Component { id: display

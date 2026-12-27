@@ -66,7 +66,10 @@ missile lock, hull critical, shields down, low fuel, doors open, low oxygen, foo
 or water, radiation and refinery order complete
 (read from the game's log). Touch the banner to
 silence it until it has passed. **SETTINGS > ALERTS** has the volume, a switch and
-a test button for each one.
+a test button for each one, and a choice between the app's own voice and the Windows one.
+
+The app's own voice was made on a computer with [Piper](https://github.com/OHF-voice/piper1-gpl)
+and its "ljspeech" voice, which comes from public domain recordings.
 
 The doors reminder has a **CLOSE DOORS** button. On the ground it only shows with the
 engines on, so it stays quiet while you load.

@@ -32,6 +32,7 @@ DEFAULTS: dict = {
     "alerts": {},                   # warning -> False when switched off
     "alert_volume": 0.6,            # 0 is silent
     "alert_voice": True,
+    "alert_windows": False,         # spoken by Windows, not the app's voice
     "ship_motion": True,            # the hologram sways
     "service_card": True,           # repair, rearm, refuel when landed
     "clock_24h": True,

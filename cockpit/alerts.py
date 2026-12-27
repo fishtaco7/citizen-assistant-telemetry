@@ -163,6 +163,9 @@ TONES = {"missile": ((950, 1500, .11), (0, 0, .03), (950, 1500, .11),
                       (0, 0, .03), (784, 784, .26))}
 
 
+LOUDEST = 0.5                       # what 100% in the settings stands for
+
+
 def make_tone(key: str, volume: float) -> bytes:
     """16-bit mono samples, with soft edges so nothing clicks."""
     out = []
@@ -187,6 +190,7 @@ class Sounder:
 
     def play(self, key: str, volume: float, spoken: str = "") -> None:
         self.stop()
+        volume *= LOUDEST
         if self._quiet or volume <= 0:
             return
         import winsound

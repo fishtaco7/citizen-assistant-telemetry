@@ -19,7 +19,7 @@ Rectangle {
         Item {
             id: page
             anchors { top: header.bottom; bottom: foot.top; left: parent.left; right: parent.right; margins: 14; topMargin: 4; bottomMargin: 6 }
-            Loader { anchors.fill: parent; source: ({ flight: "FlightTab.qml", foot: "FootTab.qml", mfd: "MfdTab.qml", mining: "MiningTab.qml", blueprints: "BlueprintsTab.qml", keys: "KeysTab.qml", hauling: "HaulingTab.qml", notes: "NotesTab.qml" })[Bridge.tab] }
+            Loader { anchors.fill: parent; source: ({ flight: "FlightTab.qml", foot: "FootTab.qml", mfd: "MfdTab.qml", mining: "MiningTab.qml", finder: "FinderTab.qml", blueprints: "BlueprintsTab.qml", keys: "KeysTab.qml", hauling: "HaulingTab.qml", notes: "NotesTab.qml" })[Bridge.tab] }
         }
         RowLayout {
             id: foot

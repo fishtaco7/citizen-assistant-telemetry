@@ -33,8 +33,7 @@ class RegionPicker(QWidget):
 
     HELP = {"region": "Scan a rock, then drag a box tightly around its number.",
             "pips_region": "Open Power Management on a ship display. Drag a box "
-            "from the left edge of WEAPONS to the right edge of SHIELDS, "
-            "around their icons and blocks.",
+            "around the whole display, from OUTPUT to the shields column.",
             "output_region": "Open Power Management on a ship display. Drag a "
             "box tightly around the two numbers under OUTPUT, like 3 / 38.",
             "cargo_region": "Show your mined ore on a ship display, then drag "

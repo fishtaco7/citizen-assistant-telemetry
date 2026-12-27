@@ -19,6 +19,7 @@ from cockpit.bridge import SHIELDS, Bridge  # noqa: E402
 from cockpit.client import TelemetryClient  # noqa: E402
 from cockpit.config import Config  # noqa: E402
 from cockpit.keybinds import Keybinds  # noqa: E402
+from cockpit.orefinder import Hotspot, LiveData, Ore, Refinery  # noqa: E402
 from cockpit.shipview import ShipView  # noqa: E402
 from cockpit.touch import CAPTURE_LOST, DOWN, UP, UPDATE  # noqa: E402
 from cockpit.simulator import PASSPHRASE, Simulator  # noqa: E402
@@ -178,8 +179,8 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: rows.incubatingObjectCount() == 0))
 
     def test_every_tab_and_page_loads_without_a_complaint(self):
-        tabs = ("flight", "foot", "mfd", "mining", "hauling", "blueprints",
-                "notes", "keys")
+        tabs = ("flight", "foot", "mfd", "mining", "finder", "hauling",
+                "blueprints", "notes", "keys")
         for tab in tabs:
             self.bridge.setTab(tab)
             QTest.qWait(120)
@@ -204,6 +205,72 @@ class AppTests(unittest.TestCase):
             self.settle()
         complaints = [text for text in self.messages if ".qml" in text]
         self.assertEqual(complaints, [])
+
+    def test_ore_finder_filters_and_shows_the_chosen_ore(self):
+        live = self.bridge.live = LiveData(Path(self.folder.name) / "ores")
+        live.ores = [
+            Ore("gold", "Gold", "Ship", 33000, 3585, hotspots=[
+                Hotspot(1, "Pyro V-a (Ignis)", "Pyro", "Moon", 18.0)],
+                refineries=[Refinery("Levski (Nyx)", 5)], vessel="Prospector",
+                notes=["Extreme Heat Warning: hot.", "Refinery Yield Bonus: x"]),
+            Ore("iron", "Iron", "Ship", 3400, 4270,
+                top=Hotspot(1, "Pyro V-c", "Adir) (Pyro", "", 43.5)),
+            Ore("beradom", "Beradom", "ROC", None, 4000),
+            Ore("hadanite", "Hadanite", "FPS", None, 3000)]
+        live._sort()
+        self.bridge.finderChanged.emit()
+        self.bridge.setTab("finder")
+        QTest.qWait(200)
+        ores = self.item("finderList")
+        self.assertEqual(ores.property("count"), 4)
+        self.assertEqual(self.bridge.finderRows[1]["top"],
+                         "Pyro V-c (Adir), Pyro · 43.5%")
+        for chip, count in (("ROC", 1), ("FPS", 1), ("SHIP", 2), ("NYX I", 1),
+                            ("ALL", 4)):
+            self.tap("find-" + chip)
+            self.assertEqual(ores.property("count"), count, chip)
+        self.tap("ore-gold")
+        found = self.bridge.finder
+        self.assertEqual((found["name"], len(found["spots"]),
+                          found["refineries"][0]["bonus"], found["warnings"]),
+                         ("Gold", 1, 5, ["Extreme Heat Warning: hot."]))
+        self.assertTrue(found["nyx"])
+        self.assertEqual(self.item("finderSpots").property("count"), 1)
+        self.item("finderSearch").setProperty("text", "adir")
+        QTest.qWait(50)
+        self.assertEqual(ores.property("count"), 1)
+        self.tap("finderClear")
+        self.assertEqual(ores.property("count"), 4)
+
+    def test_ore_finder_loads_the_list_and_says_when_it_cannot(self):
+        live = self.bridge.live = LiveData(Path(self.folder.name) / "ores")
+        self.bridge.demo, self.bridge._ore = False, ""
+        with mock.patch("cockpit.orefinder._fetch", side_effect=OSError("no")):
+            self.bridge.setTab("finder")
+            self.assertTrue(wait(lambda:
+                                 self.bridge.finder["state"] == "OFFLINE"))
+
+        def index():
+            live.ores, live.index_at = [Ore("gold", "Gold", "Ship")], time.time()
+            live.error = ""
+            live._sort()
+
+        def detail(_slug):
+            live.ores[0].hotspots = [Hotspot(1, "Aberdeen")]
+            live.ores[0].detail_at = time.time()
+
+        with mock.patch.object(live, "fetch_index", index), \
+                mock.patch.object(live, "fetch_detail", detail):
+            self.bridge.refreshOres()
+            self.assertTrue(wait(lambda: self.bridge.finder.get("spots")))
+        self.assertEqual((self.bridge.finder["state"], self.bridge.ore),
+                         ("LIVE", "Gold"))
+
+    def test_closing_the_window_ends_the_app(self):
+        ended = []
+        self.bridge.quitWanted.connect(lambda: ended.append(True))
+        self.window.close()
+        self.assertEqual(ended, [True])
 
     def test_hauling_lists_and_filters(self):
         self.bridge.setTab("hauling")
@@ -567,7 +634,40 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.bridge.output["left"], 1)
         self.bridge.reader.outputRead.emit(None)
         QTest.qWait(50)
+        self.assertEqual((word(), self.bridge.output["old"]),
+                         ("AVAILABLE", True))       # out of view: kept
+        self.bridge.demo = False
+        self.bridge._same_ship({"vehicle": {"state": {"name": "Another"}}})
+        QTest.qWait(50)
         self.assertEqual(word(), "TAP TO SHOW AVAILABLE PIPS")
+
+    def test_the_reader_learns_the_ship_and_what_is_on(self):
+        self.bridge.setTab("flight")
+        self.assertTrue(wait(lambda: self.bridge.vehicle.get("power")))
+        self.bridge.refresh()
+        power = self.bridge.vehicle["power"]
+        self.assertEqual(self.bridge.reader.online, tuple(
+            power[name] for name in
+            ("weapons", "engines", "shield_generators")))
+        self.assertTrue(any(self.bridge.reader.online))
+        self.assertEqual(self.bridge._ship, self.bridge.vehicle["name"])
+        self.assertTrue(self.bridge._ship)
+
+    def test_empty_slots_are_shown_beside_the_lit_ones(self):
+        self.bridge.setTab("flight")
+        QTest.qWait(200)
+        engines = self.item("pips-engines")
+        self.bridge.reader.pipsRead.emit({"weapons": 4, "engines": 1,
+                                          "shields": 0})
+        self.bridge.reader.roomRead.emit({"weapons": 4, "engines": 4})
+        QTest.qWait(100)
+        self.assertEqual((engines.property("count"), engines.property("cells")),
+                         (1, 4))
+        self.bridge.demo = False
+        self.bridge._same_ship({"vehicle": {"state": {"name": "Another"}}})
+        QTest.qWait(50)
+        self.assertEqual((self.bridge.room, engines.property("cells")),
+                         ({}, 0))
 
     def test_pips_and_ore_reach_the_screen(self):
         self.bridge.reader.pipsRead.emit({"weapons": 2, "engines": 3,
@@ -579,7 +679,8 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.bridge.cargo[0]["quality"], "388")
         self.bridge.reader.pipsRead.emit(None)
         QTest.qWait(50)
-        self.assertEqual(self.bridge.pips, {})
+        self.assertEqual((self.bridge.pips["shields"],
+                          self.bridge.pips["old"]), (7, True))
 
 
 if __name__ == "__main__":

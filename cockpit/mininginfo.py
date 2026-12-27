@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from .mining import MiningData
-from .orefinder import nyx_grounds, nyx_regions
+from .orefinder import LiveData, nyx_grounds, nyx_regions
 from .rocks import facts
+
+KINDS = {"Ship": "#4fd1e0", "ROC": "#ffb020", "FPS": "#c77dff"}
 
 RARITY = {5: ("Legendary", "#ffb020"), 4: ("Epic", "#c77dff"),
           3: ("Rare", "#4fd1e0"), 2: ("Uncommon", "#90be6d"),
@@ -56,3 +58,63 @@ def nyx_places(ore: str) -> list[dict]:
               "sub": f"Nyx I · {biome.lower()} · near {', '.join(hubs)}"}
              for region, biome, hubs in nyx_regions(ore)]
     return rows
+
+
+def _spot(name: str, system: str) -> str:
+    """"Pyro V-a" in "Ignis) (Pyro" is how scminer's list comes out."""
+    nick, _, star = system.rpartition(") (")
+    return f"{name} ({nick}), {star}" if nick else f"{name}, {system}"
+
+
+def finder_rows(live: LiveData) -> list[dict]:
+    """Every ore, dearest first, with its best place."""
+    rows = []
+    for ore in live.ores:
+        top, grounds = ore.top_hotspot, nyx_grounds(ore.name)
+        regions = dict.fromkeys(row[0] for row in nyx_regions(ore.name))
+        biomes = dict.fromkeys(word.strip() for ground in grounds
+                               for word in ground.biome.split(",")
+                               if word.strip())
+        rows.append({
+            "name": ore.name, "slug": ore.slug, "kind": ore.category,
+            "color": KINDS.get(ore.category, "#8294a6"),
+            "price": f"{ore.price:,}" if ore.price else "MARKET",
+            "scan": f"RS {ore.signature:,}" if ore.signature
+            else "VOLATILE" if ore.volatile else "",
+            "top": f"{_spot(top.name, top.system)} · {top.abundance:g}%"
+            if top else "No hotspot data",
+            "nyx": " · ".join(bit for bit in (
+                ", ".join(biomes).capitalize() or
+                (grounds[0].ground if grounds else ""),
+                ", ".join(regions)) if bit),
+            "nyxScan": f"RS {grounds[0].signature:,}"
+            if grounds and grounds[0].signature else ""})
+    return rows
+
+
+def finder_detail(live: LiveData, name: str) -> dict:
+    """Everything known about one ore; {} when it is not on the list."""
+    ore = live.find(name)
+    if ore is None:
+        return {}
+    gear = (("SHIP", ore.vessel), ("LASER", ore.laser), ("GADGET", ore.gadget))
+    return {
+        "slug": ore.slug, "name": ore.name, "loaded": ore.has_detail,
+        "color": KINDS.get(ore.category, "#8294a6"),
+        "facts": "  ·  ".join(bit for bit in (
+            {"Ship": "Mined by ship", "ROC": "Mined by ROC",
+             "FPS": "Mined by hand"}.get(ore.category, ""),
+            f"{ore.price:,} aUEC / SCU" if ore.price else "",
+            f"RS {ore.signature:,}" if ore.signature else "",
+            "Volatile" if ore.volatile else "") if bit),
+        "spots": [{"rank": spot.rank, "name": spot.name,
+                   "share": spot.abundance, "gear": spot.gear,
+                   "sub": " · ".join(bit for bit in (
+                       spot.system, spot.kind, spot.hazard) if bit)}
+                  for spot in ore.hotspots],
+        "refineries": [{"name": row.name, "bonus": row.bonus}
+                       for row in ore.refineries],
+        "gear": [{"title": title, "text": text}
+                 for title, text in gear if text],
+        "warnings": [note for note in ore.notes if "Warning:" in note],
+        "nyx": nyx_places(ore.name)}

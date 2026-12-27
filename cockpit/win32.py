@@ -181,6 +181,20 @@ if WINDOWS:
         user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(_cb), 0)
         return found
 
+    def game_rect() -> dict | None:
+        """Where Star Citizen's picture is, in physical pixels."""
+        user32.FindWindowW.restype = wintypes.HWND
+        window = wintypes.HWND(user32.FindWindowW("CryENGINE", None))
+        if not window or user32.IsIconic(window):
+            return None
+        rect, corner = wintypes.RECT(), wintypes.POINT()
+        user32.GetClientRect(window, ctypes.byref(rect))
+        user32.ClientToScreen(window, ctypes.byref(corner))
+        if rect.right < 600 or rect.bottom < 400:
+            return None
+        return {"left": corner.x, "top": corner.y,
+                "width": rect.right, "height": rect.bottom}
+
 else:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QGuiApplication
@@ -220,6 +234,9 @@ else:
         # level without help. Calling raise_() here (as the Win32 backend does
         # with SetWindowPos) activates the app every couple of seconds, which
         # stole keyboard focus from whatever the user was typing in.
+        return None
+
+    def game_rect() -> dict | None:
         return None
 
     def monitors() -> list[dict]:

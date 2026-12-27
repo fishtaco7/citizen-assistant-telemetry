@@ -85,6 +85,14 @@ class Window(QQuickView):
         self.rootContext().setContextProperty("solidModels", solid_models())
         self.setSource(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
 
+        self._quit = bridge.quit
+
+    def closeEvent(self, event):  # noqa: N802
+        # Closing it ends the app, even with a box being drawn elsewhere.
+        # Not in event(): that one freezes while the graphics card draws.
+        self._quit()
+        super().closeEvent(event)
+
     def nativeEvent(self, kind, message):
         if self._touch.native(int(message)):
             return True, 0

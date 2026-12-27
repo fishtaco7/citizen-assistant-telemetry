@@ -43,6 +43,9 @@ Typing in a search box does borrow the keyboard until you leave the box.
 - **Mining**: the ore you scanned and what is in it, whether your laser can break
   the rock, every scan number with a search and stars for your targets, where to
   mine each ore, and the ore on board with its quality.
+- **Ore Finder**: every ore with its price and scan number, by ship, ROC or hand.
+  Tap one for its best places, what to look for on Nyx I, refinery bonuses and what
+  to bring.
 - **Hauling**: the best trade routes for your hold and your money, with cost, profit,
   stock and time, and cargo contracts by rank.
 - **Blueprints**: search by blueprint, contract or material, see every contract that
@@ -107,13 +110,16 @@ from CIG, so treat it as a good estimate.
 
 ## Pips, scans and ore on board
 
-The game doesn't share these with apps, so they are read from your screen. In
-**SETTINGS > SCREEN READING**, tap **POWER PIPS**, **POWER OUTPUT**, **ROCK NUMBER**, **ORE ON BOARD** or **ROCK MASS** and drag a box
-around that part of the ship's display. They only update while that display is in
-view, and the box must be set again if the display moves on screen.
+The game doesn't share these with apps, so they are read from your screen once you turn on
+**SETTINGS > SCREEN READING**. They only update while that display is in view.
 
-**POWER OUTPUT** is the pair of numbers under OUTPUT on the Power Management display,
-like 3 / 38. It fills the **AVAILABLE** strip: how many pips no system is using.
+**Pips** need no setting up: open Power Management on any ship display and the app looks
+for it by itself. Weapons, engines and shields get their counts, with empty slots shown as
+outlines, and the **AVAILABLE** strip shows how many pips no system is using. If a ship's display is not found, draw a
+box around the whole of it with **POWER PIPS**.
+
+For the rest, tap **ROCK NUMBER**, **ORE ON BOARD** or **ROCK MASS** and drag a box around
+that part of the ship's display. Set the box again if the display moves on screen.
 
 ## Hauling
 
@@ -170,13 +176,13 @@ also looks once each time it starts, and never installs anything without your ta
 
 - Game data stays on this PC. Nothing is recorded or uploaded.
 - The passphrase is stored encrypted for your Windows account.
-- The Mining tab downloads ore locations from scminer.rocks. That site sees a
+- The Mining and Ore Finder tabs download ore locations from scminer.rocks. That site sees a
   normal web request, with nothing from your game in it.
 - The Hauling tab asks api.uexcorp.uk for prices and GitHub for the contract list.
   Neither gets anything about you or your game.
 - Looking for an update asks GitHub for the version number, and sends nothing about
   you or your game.
-- If you turn on screen reading, only the boxes you drew are read, and the
+- If you turn on screen reading, only the game's window and the boxes you drew are read, and the
   pictures are not kept.
 - Settings are in `Citizen Assistant Telemetry` in your AppData folder.
 
@@ -187,7 +193,7 @@ its documented commands when you tap. These parts are outside that licence, and 
 has not said whether they are allowed:
 
 - **Key presses** for power and shield sides. Off until you turn them on.
-- **Screen reading.** Off until you draw a box.
+- **Screen reading.** Off until you turn it on or draw a box.
 - **Reading the game's log file** for weapons, armour, injuries and contracts. The
   file is only read. On by default; turn it off in **SETTINGS**.
 

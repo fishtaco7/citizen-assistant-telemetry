@@ -26,7 +26,8 @@ from cockpit.keybinds import Keybinds, pretty, read_rebinds
 from cockpit.keysender import GAME, KeySender, parse
 from cockpit.main import is_edge
 from cockpit.mining import MiningData
-from cockpit.pips import PipSettler, parse_output, read_output, read_pips
+from cockpit.pips import (PipFinder, PipReader, PipSettler, parse_output, read_output,
+                          read_pips)
 from cockpit.rocks import advise, clean_setup, facts, parse_rock
 from cockpit.scanner import Settler
 
@@ -371,6 +372,104 @@ def power_display(*systems, scale=1.0):
                       interpolation=cv2.INTER_AREA)
 
 
+def whole_display(*pips, left=8, total=22, blue=(255, 252, 112)):
+    """The other style: light blue blocks, with OUTPUT, buttons and a glare."""
+    image = np.full((500, 570, 3), (40, 34, 60), np.uint8)
+    cv2.putText(image, "OUTPUT", (110, 45), cv2.FONT_HERSHEY_DUPLEX, 0.7,
+                (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.putText(image, f"{left} / {total}", (95, 110),
+                cv2.FONT_HERSHEY_DUPLEX, 1.0, (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.putText(image, "0 / 0", (130, 180), cv2.FONT_HERSHEY_DUPLEX, 0.7,
+                (190, 190, 190), 1, cv2.LINE_AA)
+    for column, count in enumerate(pips):
+        x = 240 + 125 * column
+        cv2.rectangle(image, (x - 20, 235), (x + 100, 285), blue, 2)
+        for n in range(4):
+            y = 220 - 34 * n
+            cv2.rectangle(image, (x, y - 30), (x + 80, y),
+                          blue if n < count else (100, 92, 90),
+                          -1 if n < count else 1)
+        cv2.rectangle(image, (x + 88, 130), (x + 98, 190), blue, -1)
+    turn = cv2.getRotationMatrix2D((285, 250), 7, 0.95)
+    image = cv2.warpAffine(image, turn, (570, 500), borderValue=(40, 34, 60))
+    cv2.fillPoly(image, [np.array([[0, 30], [80, 0], [95, 0], [0, 55]])],
+                 (255, 255, 255))
+    cv2.fillPoly(image, [np.array([[0, 60], [85, 60], [60, 90], [50, 260],
+                                   [0, 260]])], (255, 255, 255))
+    return image
+
+
+class SlotTests(unittest.TestCase):
+    def test_empty_slots_are_counted_but_glare_and_bare_hull_are_not(self):
+        for lit in ((4, 1, 0), (3, 2, 0), (1, 4, 0), (4, 4, 0)):
+            for size in (1.4, 1.0, 0.7):
+                image = cv2.resize(whole_display(*lit), None, fx=size, fy=size)
+                reader = PipReader()
+                self.assertEqual(reader.read(image, (True, True, False)), dict(
+                    zip(("weapons", "engines", "shields"), lit)))
+                self.assertEqual(reader.room, {"weapons": 4, "engines": 4},
+                                 (lit, size))
+
+    def test_pips_hidden_by_a_glow_are_counted_down_to_the_common_line(self):
+        blue = (255, 186, 94)
+        image = whole_display(4, 4, 4, blue=blue)
+        # The glow has the colour of the pips and runs into the lowest two.
+        cv2.ellipse(image, (480, 205), (110, 45), 0, 0, 360, blue, -1)
+        cv2.line(image, (385, 235), (480, 200), blue, 40)
+        reader = PipReader()
+        pips = reader.read(image, (True, True, True))
+        self.assertEqual((pips["weapons"], pips["engines"]), (4, 4))
+
+    def test_slots_hidden_for_a_moment_stay(self):
+        from cockpit.pips import RoomSettler
+        room = RoomSettler()
+        changes = [room.feed({"engines": n}) for n in (4, 4, 2, 2, 2, 4, 4)]
+        self.assertEqual((changes.count(True), room.value),
+                         (1, {"engines": 4}))
+        for _ in range(room.LESS):
+            room.feed({"engines": 3})
+        self.assertEqual(room.value, {"engines": 3})
+
+
+class ShipChangeTests(unittest.TestCase):
+    def test_the_same_pips_are_told_again_after_a_change_of_ship(self):
+        from cockpit import scanner
+        reader, seen = scanner.ScreenReader(lambda value: False, []), []
+        reader.pipsRead.connect(seen.append)
+        reader.online, reader.wanted = (True, True, False), {"pips"}
+        reader.regions = {"pips": {"left": 0, "top": 0, "width": 570,
+                                   "height": 500}}
+        grabber = mock.MagicMock()
+        grabber.grab.return_value = whole_display(4, 1, 0)
+        with mock.patch.object(scanner.win32, "game_rect",
+                               return_value=None), \
+                mock.patch.object(reader, "_numbers"), \
+                mock.patch.object(scanner.PipReader, "read_output",
+                                  return_value=None):
+            for now in range(4):
+                reader._read_power(grabber, now)
+            self.assertEqual(len(seen), 1)
+            reader.start_over()
+            for now in range(4, 8):
+                reader._read_power(grabber, now)
+        self.assertEqual(seen, 2 * [{"weapons": 4, "engines": 1,
+                                     "shields": 0}])
+
+
+class LoudnessTests(unittest.TestCase):
+    def test_full_volume_is_half_of_what_the_tone_can_be(self):
+        from cockpit import alerts
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(alerts, "make_tone",
+                                  return_value=b"\0\0") as tone, \
+                mock.patch.dict("sys.modules", winsound=mock.MagicMock()):
+            sounder = alerts.Sounder(Path(folder))
+            sounder._quiet = False
+            for setting, real in ((1.0, 0.5), (0.1, 0.05)):
+                sounder.play("fuel", setting)
+                self.assertAlmostEqual(tone.call_args.args[1], real)
+
+
 class UpdateTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -469,6 +568,86 @@ class PipTests(unittest.TestCase):
             self.assertEqual(
                 read_pips(power_display([1, 1], [1], [3, 3, 1], scale=scale)),
                 {"weapons": 2, "engines": 1, "shields": 7}, scale)
+
+    def test_a_box_around_the_whole_display(self):
+        for pips, online in (((3, 1, 0), (True, True, False)),
+                             ((0, 2, 4), (False, True, True)),
+                             ((1, 0, 3), (True, False, True)),
+                             ((4, 2, 1), (True, True, True)),
+                             ((0, 0, 2), (False, False, True))):
+            self.assertEqual(
+                read_pips(whole_display(*pips), online),
+                dict(zip(("weapons", "engines", "shields"), pips)))
+        # Columns that do not fit what is powered are never guessed.
+        shown = whole_display(3, 1, 0)
+        for online in (None, (True, False, False), (True, False, True)):
+            self.assertIsNone(read_pips(shown, online), online)
+
+    def test_the_light_in_the_cockpit_may_change_the_colour(self):
+        reader, online = PipReader(), (True, True, False)
+        for blue in ((255, 252, 112), (255, 186, 94), (250, 238, 226),
+                     (240, 215, 60), (120, 200, 255)):
+            image = whole_display(4, 1, 0, blue=blue)
+            # A pink reflection that touches the lowest engine block.
+            cv2.line(image, (340, 240), (560, 215), (200, 140, 255), 12)
+            self.assertEqual(reader.read(image, online), {
+                "weapons": 4, "engines": 1, "shields": 0}, blue)
+
+    def test_output_is_found_on_the_whole_display(self):
+        from cockpit.ocr import SignatureOCR
+        ocr, reader = SignatureOCR(), PipReader()
+        for left, pips in ((8, (3, 1, 0)), (12, (0, 2, 4))):
+            image = whole_display(*pips, left=left)
+            reader.read(image, [count > 0 for count in pips])
+            self.assertEqual(reader.read_output(image, ocr),
+                             {"left": left, "total": 22})
+        self.assertIsNone(reader.read(np.zeros((400, 500, 3), np.uint8)))
+        self.assertIsNone(reader.read_output(image, ocr))
+
+    def test_the_display_is_found_anywhere_at_any_size(self):
+        from cockpit.ocr import SignatureOCR
+        ocr = SignatureOCR()
+        for pips, online, at, size in (
+                ((3, 1, 0), (True, True, False), (300, 700), 1.0),
+                ((0, 2, 4), (False, True, True), (1700, 300), 1.3),
+                ((4, 2, 1), (True, True, True), (1100, 600), 0.7)):
+            shown = cv2.resize(whole_display(*pips), None, fx=size, fy=size,
+                               interpolation=cv2.INTER_AREA)
+            game = np.full((1400, 2560, 3), (30, 25, 22), np.uint8)
+            cv2.rectangle(game, (900, 60), (980, 100), (255, 255, 255), -1)
+            game[at[1]:at[1] + shown.shape[0],
+                 at[0]:at[0] + shown.shape[1]] = shown
+            finder, wanted = PipFinder(), dict(
+                zip(("weapons", "engines", "shields"), pips))
+            self.assertEqual(finder.search(game, online, ocr), wanted)
+            self.assertEqual(finder.output, {"left": 8, "total": 22})
+            # The view moves a little: the box goes along.
+            for _ in range(4):
+                game = np.roll(game, (-9, 14), (0, 1))
+                self.assertEqual(finder.reader.read(
+                    finder.cut(game, finder.box), online), wanted)
+                finder.follow(game.shape[1], game.shape[0])
+
+    def test_nothing_else_passes_for_the_display(self):
+        from cockpit.ocr import SignatureOCR
+        game = np.full((1200, 2000, 3), (30, 25, 22), np.uint8)
+        for x, y in ((300, 700), (300, 740), (430, 740), (900, 200)):
+            cv2.rectangle(game, (x, y), (x + 80, y + 30), (255, 252, 112), -1)
+        finder = PipFinder()
+        self.assertIsNone(finder.search(game, (True, True, False),
+                                        SignatureOCR()))
+        self.assertIsNone(finder.box)
+
+    def test_searching_slows_down_until_something_is_switched(self):
+        finder, now, on = PipFinder(), 0.0, (True, True, False)
+        times = []
+        while now < 60:
+            if finder.due(now, on):
+                times.append(now)
+            now += 0.35
+        self.assertLess(len(times), 11)
+        self.assertGreater(times[-1] - times[-2], 11)
+        self.assertTrue(finder.due(now, (True, True, True)))
 
     def test_empty_system_is_zero_and_no_display_is_unknown(self):
         self.assertEqual(read_pips(power_display([1], [], [3]))["engines"], 0)

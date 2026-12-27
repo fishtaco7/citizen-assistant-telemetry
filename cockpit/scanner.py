@@ -5,9 +5,11 @@ import time
 
 from PySide6.QtCore import QThread, Signal
 
+from . import win32
 from .capture import ScreenGrabber, is_region_valid
 from .cargo import CargoReader
-from .pips import PipSettler, read_output, read_pips
+from .pips import (PipFinder, PipReader, PipSettler, RoomSettler,
+                   read_output)
 from .rocks import parse_rock
 
 CONFIDENT = 0.97
@@ -35,23 +37,32 @@ class Settler:
 
 
 class ScreenReader(QThread):
-    """Reads up to five boxes on the screen, each at its own pace."""
+    """Reads the power display and up to five boxes, each at its own pace."""
     scanned = Signal(int)
     pipsRead = Signal(object)       # {system: count}, or None when gone
+    roomRead = Signal(dict)         # {system: all its slots, used or not}
     outputRead = Signal(object)     # {left, total} pips, or None when gone
     cargoRead = Signal(list)
     rockRead = Signal(dict)
     failed = Signal(str)
 
     PIPS_EVERY, CARGO_EVERY, ROCK_EVERY = 0.35, 5.0, 0.8
+    OUTPUT_EVERY = 1.5              # sooner while the numbers are changing
 
     def __init__(self, exact, ores, parent=None):
         super().__init__(parent)
         self.regions: dict[str, dict | None] = {}
         self.wanted: frozenset[str] = frozenset()   # areas worth reading now
         self._settler = Settler(exact)
+        # Which of weapons, engines and shields the game says are powered.
+        self.online: tuple | None = None
         self._pips = PipSettler()
-        self._output = PipSettler()
+        self._output, self._room = PipSettler(), RoomSettler()
+        self._finder, self._boxed = PipFinder(), PipReader()
+        self._next_output = 0.0
+        self._again = False         # another ship: tell everything anew
+        self._blind = 0             # readings in a row that saw nothing
+        self._ocr = None
         self._ores = ores
         self._stop = False
 
@@ -59,11 +70,81 @@ class ScreenReader(QThread):
         self._stop = True
         self.wait(4000)
 
+    def start_over(self) -> None:
+        """What was read is no longer shown: report it again when seen."""
+        self._again = True
+
     def _due(self, name: str) -> bool:
         return name in self.wanted and is_region_valid(self.regions.get(name))
 
+    def _numbers(self):
+        if self._ocr is None:
+            from .ocr import SignatureOCR
+            self._ocr = SignatureOCR()
+        return self._ocr
+
+    def _read_power(self, grabber, now: float) -> None:
+        """Pips and OUTPUT: found by itself, or in the boxes drawn for them."""
+        if self._again:
+            self._again = False
+            self._pips, self._output = PipSettler(), PipSettler()
+            self._room = RoomSettler()
+            self._finder, self._next_output = PipFinder(), 0.0
+        finder, reader, image, read = self._finder, None, None, None
+        game = win32.game_rect() if ("pips" in self.wanted
+                                     and any(self.online or ())) else None
+        if game is None:
+            finder.lost()
+        elif finder.box is not None:
+            left, top, width, height = finder.box
+            image = grabber.grab({"left": game["left"] + left, "top":
+                                  game["top"] + top, "width": width,
+                                  "height": height})
+            reader = finder.reader
+            read = reader.read(image, self.online)
+            self._blind = 0 if read else self._blind + 1
+            if read:
+                finder.follow(game["width"], game["height"])
+            elif self._blind >= 4:
+                finder.lost()               # closed, or another ship
+        elif finder.due(now, self.online):
+            # No ship has its displays in the top of the picture.
+            skip = int(finder.TOP * game["height"])
+            read = finder.search(
+                grabber.grab({**game, "top": game["top"] + skip,
+                              "height": game["height"] - skip}),
+                self.online, self._numbers())
+            if finder.box is not None:
+                left, top, width, height = finder.box
+                finder.box = (left, top + skip, width, height)
+            self._blind = 0
+        if finder.box is None and self._due("pips"):
+            image = grabber.grab(self.regions["pips"])
+            reader = self._boxed
+            read = reader.read(image, self.online)
+        if read and self._room.feed(reader.room):
+            self.roomRead.emit(dict(self._room.value))
+        if self._pips.feed(read):
+            self.pipsRead.emit(self._pips.value)
+            self._next_output = 0.0
+
+        there = reader is not None and reader.number is not None
+        own = not there and self._due("output")
+        if (there or own) and now < self._next_output:
+            return
+        output = None
+        if there:
+            output = reader.read_output(image, self._numbers())
+        if output is None and self._due("output"):
+            output = read_output(grabber.grab(self.regions["output"]),
+                                 self._numbers())
+        if self._output.feed(output):
+            self.outputRead.emit(self._output.value)
+        if output == self._output.value:
+            self._next_output = now + self.OUTPUT_EVERY
+
     def run(self) -> None:
-        grabber = ocr = cargo = seen = None
+        grabber = cargo = seen = None
         view = rock = shown = None  # the last picture, reading and result
         next_pips = next_cargo = next_rock = 0.0
         try:
@@ -73,11 +154,9 @@ class ScreenReader(QThread):
                     if grabber is None and self.wanted:
                         grabber = ScreenGrabber()
                     if self._due("scan"):
-                        if ocr is None:
-                            from .ocr import SignatureOCR
-                            ocr = SignatureOCR()
-                        read = ocr.read(grabber.grab(self.regions["scan"]),
-                                        keep_crop=False)
+                        read = self._numbers().read(
+                            grabber.grab(self.regions["scan"]),
+                            keep_crop=False)
                         value = self._settler.feed(read.value, read.confidence)
                         if value is not None:
                             self.scanned.emit(value)
@@ -85,19 +164,7 @@ class ScreenReader(QThread):
                         self._settler.value = None
                     if now >= next_pips:
                         next_pips = now + self.PIPS_EVERY
-                        read = (read_pips(grabber.grab(self.regions["pips"]))
-                                if self._due("pips") else None)
-                        if self._pips.feed(read):
-                            self.pipsRead.emit(self._pips.value)
-                        read = None
-                        if self._due("output"):
-                            if ocr is None:
-                                from .ocr import SignatureOCR
-                                ocr = SignatureOCR()
-                            read = read_output(
-                                grabber.grab(self.regions["output"]), ocr)
-                        if self._output.feed(read):
-                            self.outputRead.emit(self._output.value)
+                        self._read_power(grabber, now)
                     if now >= next_cargo and self._due("cargo"):
                         next_cargo = now + self.CARGO_EVERY
                         image = grabber.grab(self.regions["cargo"])

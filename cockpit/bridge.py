@@ -30,6 +30,7 @@ SHIELDS = {"front": "v_shield_raise_level_forward",
            "left": "v_shield_raise_level_left",
            "right": "v_shield_raise_level_right",
            "even": "v_shield_reset_level"}
+DEMO_ROOM = {"weapons": 8, "engines": 8, "shields": 10}
 DEMO_OUTPUT = 20                    # pips the demo ship can share out
 DEMO_ROCK = {"mass": 7400.0, "resistance": 41.0, "instability": 388.0}
 DEMO_PAID = dict(zip(gamelog.DEMO_CONTRACTS, (68_250, 45_000)))
@@ -57,21 +58,23 @@ class _Updater(QThread):
 
 
 class _OreLoader(QThread):
-    """Fetches one ore's hotspots from scminer.rocks."""
+    """Fetches the ore list and one ore's hotspots from scminer.rocks."""
 
-    def __init__(self, live: LiveData, ore: str, parent=None):
+    def __init__(self, live: LiveData, ore: str, parent=None,
+                 again: bool = False):
         super().__init__(parent)
-        self.live, self.ore = live, ore
+        self.live, self.ore, self.again = live, ore, again
 
     def run(self) -> None:
         try:
-            if self.live.needs_index():
+            if self.again or self.live.needs_index():
                 self.live.fetch_index()
             found = self.live.find(self.ore)
-            if found is not None and self.live.needs_detail(found):
+            if found is not None and (self.again
+                                      or self.live.needs_detail(found)):
                 self.live.fetch_detail(found.slug)
-        except Exception:
-            pass                    # the built-in Nyx I data still shows
+        except Exception as exc:    # the built-in Nyx I data still shows
+            self.live.error = str(exc) or "offline"
 
 
 class Bridge(QObject):
@@ -85,6 +88,7 @@ class Bridge(QObject):
     keysChanged = Signal()
     scanChanged = Signal()
     placesChanged = Signal()
+    finderChanged = Signal()
     pipsChanged = Signal()
     cargoChanged = Signal()
     alertChanged = Signal()
@@ -129,6 +133,7 @@ class Bridge(QObject):
         self._scan = mininginfo.lookup(self.data, 0)
         self._ore = ""
         self._loader: _OreLoader | None = None
+        self._room: dict = dict(DEMO_ROOM) if self.demo else {}
         self._pips: dict = ({"weapons": 4, "engines": 6, "shields": 7}
                             if self.demo else {})
         self._output: dict = ({"left": 3, "total": DEMO_OUTPUT}
@@ -136,6 +141,7 @@ class Bridge(QObject):
         if self.demo:
             self._scan = mininginfo.lookup(self.data, 9600)
             self._ore = self._scan["ore"]
+        self._ship = ""
         self._cargo: list = DEMO_CARGO if self.demo else []
         self._cargo_time = "demo" if self.demo else ""
         self._rock: dict = DEMO_ROCK if self.demo else {}
@@ -168,6 +174,7 @@ class Bridge(QObject):
         self.reader.scanned.connect(self.lookUp)
         self.reader.pipsRead.connect(self._on_pips)
         self.reader.outputRead.connect(self._on_output)
+        self.reader.roomRead.connect(self._on_room)
         self.reader.cargoRead.connect(self._on_cargo)
         self.reader.failed.connect(lambda text: self.toast.emit(text, False))
         self.reader.start()
@@ -227,12 +234,17 @@ class Bridge(QObject):
             if "vehicle" in frame or client.status != "live":
                 wanted |= {"pips", "output"}
         self.reader.wanted = frozenset(wanted)
+        power = frame.get("vehicle", {}).get("state", {}).get("power")
+        self.reader.online = power and tuple(
+            bool(power.get(name)) for name in
+            ("weapons", "engines", "shield_generators"))
         self._watch(frame)
         self._read_log(client.contract)
         if frame is self._raw:
             return
         self._frame = self._demo_shields(frame) if self.demo else frame
         self._raw = frame
+        self._same_ship(frame)
         self.frameChanged.emit()
         if client.contract != self._contract:
             self._contract = client.contract
@@ -364,17 +376,37 @@ class Bridge(QObject):
         return self._pips
 
     @Property("QVariantMap", notify=pipsChanged)
+    def room(self):
+        """All slots of each system, used or not; empty if unseen."""
+        return self._room
+
+    def _on_room(self, room) -> None:
+        self._room = room
+        self.pipsChanged.emit()
+
+    @Property("QVariantMap", notify=pipsChanged)
     def output(self):
         """Pips still free, and all of them: {left, total}; empty if unseen."""
         return self._output
 
     def _on_output(self, output) -> None:
-        self._output = output or {}
+        # Out of view: the last ones stay, marked as old.
+        self._output = output or {**self._output, "old": True}
         self.pipsChanged.emit()
 
     def _on_pips(self, pips) -> None:
-        self._pips = pips or {}
+        self._pips = pips or {**self._pips, "old": True}
         self.pipsChanged.emit()
+
+    def _same_ship(self, frame: dict) -> None:
+        """Another ship, or none: what was seen on the last one is gone."""
+        ship = frame.get("vehicle", {}).get("state", {}).get("name", "")
+        if ship != self._ship:
+            self._ship = ship
+            if not self.demo:
+                self._pips, self._output, self._room = {}, {}, {}
+                self.reader.start_over()
+                self.pipsChanged.emit()
 
     @Property("QVariantList", notify=cargoChanged)
     def cargo(self):
@@ -590,7 +622,7 @@ class Bridge(QObject):
         elif len(parts) == 2:
             name = "engines" if parts[0] == "engine" else parts[0]
             now = self._pips.get(name, 0)
-            most = min(10, now + self._output["left"])
+            most = min(DEMO_ROOM[name], now + self._output["left"])
             self._on_pips({**self._pips, name: {
                 "increase": min(most, now + 1), "decrease": max(0, now - 1),
                 "min": 0, "max": most}[parts[1]]})
@@ -657,6 +689,8 @@ class Bridge(QObject):
         if tab != self._tab:
             self._tab = tab
             self.tabChanged.emit()
+            if tab == "finder":
+                self._open_finder()
 
     @Property("QVariantMap", notify=settingsChanged)
     def settings(self):
@@ -891,14 +925,54 @@ class Bridge(QObject):
         found = self.live.find(ore)
         if (self.live.needs_index() or found is None
                 or self.live.needs_detail(found)):
-            self._loader = _OreLoader(self.live, ore, self)
-            self._loader.finished.connect(self._on_loaded)
-            self._loader.start()
+            self._load(ore)
+
+    def _load(self, ore: str, again: bool = False) -> None:
+        if self.demo or (self._loader is not None
+                         and self._loader.isRunning()):
+            return
+        self._loader = _OreLoader(self.live, ore, self, again)
+        self._loader.finished.connect(self._on_loaded)
+        self._loader.start()
+        self.placesChanged.emit()
 
     def _on_loaded(self) -> None:
+        self.finderChanged.emit()
         self.placesChanged.emit()
         if self._loader.ore != self._ore:   # another ore was picked meanwhile
             self.showOre(self._ore)
+        elif self._tab == "finder":
+            self._first_ore()
+
+    def _open_finder(self) -> None:
+        self._first_ore()
+        if self.live.needs_index():
+            self._load(self._ore)
+
+    def _first_ore(self) -> None:
+        """The dearest ore, so the tab never opens on an empty page."""
+        if not self._ore and self.live.ores:
+            self.showOre(self.live.ores[0].name)
+
+    @Slot()
+    def refreshOres(self) -> None:
+        self._load(self._ore, True)
+
+    @Property("QVariantList", notify=finderChanged)
+    def finderRows(self):
+        return mininginfo.finder_rows(self.live)
+
+    @Property("QVariantMap", notify=placesChanged)
+    def finder(self):
+        """The chosen ore, and how fresh the list is."""
+        busy = self._loader is not None and self._loader.isRunning()
+        state = ("SYNCING" if busy else "OFFLINE" if self.live.error
+                 else "LIVE" if self.live.loaded else "NO DATA")
+        source = " · ".join(bit for bit in (
+            "scminer.rocks", self.live.patch and f"patch {self.live.patch}",
+            self.live.synced_text().lower()) if bit)
+        return {"state": state, "source": source,
+                **mininginfo.finder_detail(self.live, self._ore)}
 
     @Property("QVariantList", notify=placesChanged)
     def places(self):

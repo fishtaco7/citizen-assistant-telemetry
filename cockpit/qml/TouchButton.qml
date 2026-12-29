@@ -35,14 +35,19 @@ Rectangle {
         property real progress: 0
         property bool used: false
         target: hold; property: "progress"; from: 0; to: 1; duration: button.danger ? 800 : 550
-        onFinished: { progress = 0; if (button.danger) button.fire(); else { used = true; button.held() } }
+        onFinished: area.finish()
     }
     MouseArea {
         id: area
         anchors.fill: parent
-        onPressed: { hold.used = false; if (button.danger || button.holdable) hold.start() }
-        onReleased: { hold.stop(); hold.progress = 0 }
-        onCanceled: { hold.stop(); hold.progress = 0 }
+        // As in BarButton: the clock decides too, not only the drawn bar.
+        property real since: 0
+        property bool waiting: false
+        function rest() { waiting = false; hold.stop(); hold.progress = 0 }
+        function finish() { if (!waiting) return; rest(); if (button.danger) button.fire(); else { hold.used = true; button.held() } }
+        onPressed: { hold.used = false; if (button.danger || button.holdable) { since = Date.now(); waiting = true; hold.start() } }
+        onReleased: { if (waiting && containsMouse && Date.now() - since >= hold.duration) finish(); rest() }
+        onCanceled: rest()
         onClicked: if (!button.danger && !hold.used) button.fire()
     }
 }

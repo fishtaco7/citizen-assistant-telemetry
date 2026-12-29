@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 
+import cv2
 from PySide6.QtCore import QThread, Signal
 
 from . import win32
@@ -12,8 +13,10 @@ from .keysender import GAME, foreground_program
 from .pips import (PipFinder, PipReader, PipSettler, RoomSettler,
                    read_output)
 from .rocks import RockSettler, parse_rock
+from .servers import find_name
 
 CONFIDENT = 0.97
+FORGET_SECONDS = 5.0               # without a number, the next is a new rock
 
 
 class Settler:
@@ -22,13 +25,18 @@ class Settler:
     def __init__(self, exact):
         self._exact = exact         # value -> does it fit a rock exactly?
         self._last = None
+        self._seen = 0.0
         self.value = None
 
-    def feed(self, value: int | None, confidence: float) -> int | None:
+    def feed(self, value: int | None, confidence: float,
+             now: float = 0.0) -> int | None:
         """The newly accepted number, or None when nothing changed."""
         if value is None or not self._exact(value):
             self._last = None       # compass, mode labels and other HUD text
+            if now - self._seen > FORGET_SECONDS:
+                self.value = None
             return None
+        self._seen = now
         sure = confidence >= CONFIDENT or value == self._last
         self._last = value
         if not sure or value == self.value:
@@ -76,9 +84,12 @@ class ScreenReader(QThread):
     outputRead = Signal(object)     # {left, total} pips, or None when gone
     cargoRead = Signal(list)
     rockRead = Signal(dict)
+    nameRead = Signal(str)          # the server's name, while joining
     failed = Signal(str)
 
     PIPS_EVERY, CARGO_EVERY, ROCK_EVERY = 0.35, 5.0, 1.2
+    LOOK_EVERY, LOOKS = 0.3, 27     # pictures of the menu, only in memory
+    LOOK_WIDTH = 2560               # small letters are still readable
     OUTPUT_EVERY = 1.5              # sooner while the numbers are changing
 
     def __init__(self, exact, ores, parent=None):
@@ -91,6 +102,9 @@ class ScreenReader(QThread):
         self._pips = PipSettler()
         self._output, self._room = PipSettler(), RoomSettler()
         self._finder, self._boxed = PipFinder(), PipReader()
+        self.joined = 0             # when the server without a name was joined
+        self._looks: list[tuple] = []
+        self._words = None
         self._next_output = 0.0
         self._again = False         # another ship: tell everything anew
         self._blind = 0             # readings in a row that saw nothing
@@ -119,6 +133,44 @@ class ScreenReader(QThread):
             from .ocr import SignatureOCR
             self._ocr = SignatureOCR()
         return self._ocr
+
+    def _read_name(self, grabber, now: float) -> None:
+        """The server's name, shown at the menu just before joining.
+
+        It is in a small window that is gone in a moment, and reading a whole
+        screen takes seconds. So the menu is only pictured, and the last
+        pictures are read once, on joining: every third first, from the end.
+        """
+        if "menu" in self.wanted:
+            if self._looks and now - self._looks[-1][0] < self.LOOK_EVERY:
+                return
+            game = win32.game_rect() if self._uncovered() else None
+            if game:
+                image = grabber.grab(game)
+                step = self.LOOK_WIDTH / image.shape[1]
+                if step < 1:
+                    image = cv2.resize(image, None, fx=step, fy=step,
+                                       interpolation=cv2.INTER_AREA)
+                self._looks.append((now, time.time(), cv2.cvtColor(
+                    image, cv2.COLOR_BGR2GRAY)))
+                del self._looks[:-self.LOOKS]
+        elif "name" in self.wanted and self._looks:
+            if self._words is None:         # the first time since joining
+                before = [look for look in self._looks
+                          if look[1] <= self.joined + 1][::-1]
+                self._looks = before[::3] + before[1::3] + before[2::3]
+                self._words = CargoReader([])
+                if not self._looks:
+                    return
+            image = self._looks.pop(0)[2]
+            name = find_name(self._words.lines(
+                cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)))
+            if name:
+                self._looks.clear()
+                self.nameRead.emit(name)
+        elif self._looks or self._words:
+            self._looks.clear()
+            self._words = None          # nothing is kept while you play
 
     def _read_power(self, grabber, now: float) -> None:
         """Pips and OUTPUT: found by itself, or in the boxes drawn for them."""
@@ -195,7 +247,8 @@ class ScreenReader(QThread):
                         read = self._numbers().read(
                             grabber.grab(self.regions["scan"]),
                             keep_crop=False)
-                        value = self._settler.feed(read.value, read.confidence)
+                        value = self._settler.feed(read.value, read.confidence,
+                                                   now)
                         if value is not None:
                             self.scanned.emit(value)
                     else:
@@ -235,6 +288,7 @@ class ScreenReader(QThread):
                         # A pause after each, so the scan number has its turn.
                         next_rock = time.monotonic() + (
                             self.ROCK_EVERY if rock.done else 0.3)
+                    self._read_name(grabber, now)
                 except Exception as exc:
                     self.failed.emit(f"Could not read the screen: {exc}")
                     self.msleep(3000)

@@ -10,7 +10,7 @@ RowLayout {
         Layout.preferredWidth: 600; Layout.maximumWidth: 600; Layout.fillHeight: true; spacing: 14
         Panel {
             Layout.fillWidth: true; Layout.fillHeight: true; title: "WHAT IT IS"; accent: tab.scan.color || "#4fd1e0"
-            note: tab.scan.found ? "EXACT MATCH" : ""
+            TouchButton { objectName: "oreVoice"; anchors.right: parent.right; y: -43; width: 134; height: 40; size: 16; text: on ? "VOICE ON" : "VOICE OFF"; on: Bridge.settings.ore_voice; tone: on ? "#5ed68a" : "#8294a6"; onTapped: Bridge.save("ore_voice", !on) }
             Rectangle {
                 id: card
                 visible: !!tab.scan.found; width: parent.width; height: 116; radius: 8; color: Qt.alpha(tab.scan.color || "#4fd1e0", 0.1); border { width: 1; color: Qt.alpha(tab.scan.color || "#4fd1e0", 0.5) }

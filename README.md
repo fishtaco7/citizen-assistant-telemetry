@@ -20,7 +20,7 @@ You need Windows and Python 3.11 or newer from python.org.
    list:
    - **Game Telemetry**: Yes
    - **Game Telemetry Actions**: Yes, so the buttons work
-   - **Game Telemetry Debug Info**: Yes for FPS and ping (optional)
+   - **Game Telemetry Debug Info**: Yes for frame rate and ping (optional)
    - **Local Services Access**: leave it on Local Only
    - Click **Game Telemetry Passphrase** to copy it
 4. In the app: **SETTINGS > GAME LINK > PASTE PASSPHRASE**.
@@ -34,10 +34,10 @@ Typing in a search box does borrow the keyboard until you leave the box.
 
 ## Tabs
 
-- **Flight**: ship, shields, speed, altitude, heading, G-force, fuel, active
-  contracts, and power management, which is always there.
-- **On Foot**: health, oxygen, food, water, air, your weapons and injuries on
-  a turning figure, active contracts, an event log, suit buttons and emotes.
+- **Flight**: your ship and its shields, one flight instrument (compass, speed,
+  boost, height, climb and G-force), power management, active contracts and fuel.
+- **FPS** (on foot): your weapons and injuries on a turning figure, health, oxygen,
+  food, water, air, suit buttons and emotes, active contracts and an event log.
 - **MFD**: four displays. The arrows turn each one to another page, and the app
   remembers them.
 - **Mining**: the ore you scanned and what is in it, whether your laser can break
@@ -56,9 +56,15 @@ Typing in a search box does borrow the keyboard until you leave the box.
   time or where you are.
 - **Keybinds**: your own bindings, read from the game's settings file, and 15
   buttons you can choose with the star.
+- **Servers**: every server you joined, with the date, the time and how long you stayed,
+  read from the log files the game keeps. It opens at the main menu.
+  A server's name in words is taken from the game's own data when the game fills it in.
+  Otherwise it is only shown as you join: with "Read the game screen" on, it is read at the main menu
+  and kept, and nothing is read for it while you play; until then you see the server's number.
 
 With **AUTO TAB** on, the app follows what you do. A tab you tap yourself stays
-until the situation changes. Red buttons need to be held.
+until the situation changes. In a mining ship, the Mining tab stays open while you
+scan. Red buttons need to be held.
 
 ## Alerts
 
@@ -68,6 +74,10 @@ or water, radiation and refinery order complete
 (read from the game's log). Touch the banner to
 silence it until it has passed. **SETTINGS > ALERTS** has the volume, a switch and
 a test button for each one, and a choice between the app's own voice and the Windows one.
+
+**Say the ore when I scan**, on the same page, names each rock once its scan number is
+read. **VOICE ON** on the Mining tab is the same switch. It needs the **SCAN SIGNATURE**
+box, uses the same volume, and keeps quiet during a red warning and in ships that do not mine.
 
 The app's own voice was made on a computer with [Piper](https://github.com/OHF-voice/piper1-gpl)
 and its "ljspeech" voice, which comes from public domain recordings.
@@ -83,9 +93,9 @@ opens it and you finish in Vehicle Maintenance.
 
 ## Low oxygen, food and water
 
-On the On Foot tab, a panel flashes red when oxygen, food or water drops below 25%,
-when your body is colder than 34 °C or hotter than 40 °C, or when radiation is above
-0.5 rad/s. The line at the bottom left says it on every tab. All of
+On the FPS tab, a tile flashes red when oxygen, food or water drops below 25%, or
+when your body is colder than 34 °C. The line at the bottom left says it on every
+tab, and also names a body hotter than 40 °C and radiation above 0.5 rad/s. All of
 these except temperature also raise a warning.
 
 ## Weapons, injuries and contracts
@@ -149,10 +159,10 @@ after that the two are separate, and the overlay's file is never changed.
 
 ## Frames per second
 
-**FPS** counts the pictures Windows sends to the monitor the game is on, so generated
+**FRAME RATE** counts the pictures Windows sends to the monitor the game is on, so generated
 frames are included. It is read from Windows, not from the game. When the game isn't
 the active window, you see the game's own number, which leaves generated frames out.
-**SERVER FPS** and the game's own number need **Game Telemetry Debug Info**.
+**SERVER RATE** and the game's own number need **Game Telemetry Debug Info**.
 
 ## Shield sides
 

@@ -4,7 +4,9 @@ import io
 import shutil
 import subprocess
 import zipfile
+import time
 import unittest
+from unittest.mock import patch
 from unittest import mock
 from pathlib import Path
 
@@ -12,7 +14,8 @@ import cv2
 import numpy as np
 
 from cockpit import mininginfo, rules
-from cockpit.alerts import ALERTS, KEYS, RATE, AlertBoard, active, make_tone
+from cockpit.alerts import (ALERTS, KEYS, ORES, RATE, AlertBoard, active,
+                            make_tone)
 from cockpit.blueprints import BlueprintBook
 from cockpit.cargo import group_lines, parse as parse_ore
 from cockpit.bodyview import figure
@@ -31,6 +34,8 @@ from cockpit.pips import (PipFinder, PipReader, PipSettler, parse_output, read_o
 from cockpit.rocks import (RockSettler, advise, clean_crafted,
                            clean_setup, facts, parse_rock)
 from cockpit.scanner import Settler, fill_gaps, with_room
+from cockpit.servers import (ServerBook, Visits, day_name, find_name, length,
+                             read_log, split)
 
 PROFILE = """<ActionMaps><ActionProfiles profileName="default">
 <actionmap name="spaceship_power">
@@ -311,6 +316,26 @@ class TabTests(unittest.TestCase):
         self.assertEqual(rules.situation(frame(seated, True, mining)),
                          "mining")
 
+    def test_a_scan_keeps_the_mining_tab(self):
+        def at(mode, **ship):
+            now = frame("ACTOR_LOCOMOTION_STATE_SEATED", True,
+                        f"ACTOR_OPERATOR_MODE_{mode}")
+            now["vehicle"] = {"state": ship}
+            return rules.situation(now)
+        for ship in ({"name": "MISC Prospector"}, {"name": "Argo MOLE"},
+                     {"class_name": "ARGO_MOLE_Carbon"},
+                     {"class_name": "DRAK_Golem"}, {"name": "Greycat ROC"}):
+            self.assertEqual(at("SCANNING", **ship), "mining", ship)
+            self.assertEqual(at("FLIGHT", **ship), "flight", ship)
+        for name in ("Anvil Hornet F7C", "Drake Corsair", "Crocodile", ""):
+            self.assertEqual(at("SCANNING", name=name), "", name)
+        tabs = rules.TabSwitcher()
+        miner = {"name": "MISC Prospector"}
+        tabs.update(at("MINING", **miner), 0)
+        self.assertEqual(tabs.update(at("MINING", **miner), 1), "mining")
+        for now in (2, 3, 9):
+            self.assertIsNone(tabs.update(at("SCANNING", **miner), now))
+
     def test_own_choice_stays_until_the_situation_changes(self):
         tabs = rules.TabSwitcher()
         self.assertIsNone(tabs.update("flight", 0))
@@ -362,6 +387,28 @@ class MiningTests(unittest.TestCase):
         self.assertEqual(settle.feed(9600, 0.9), 9600)
         self.assertIsNone(settle.feed(9600, 0.9))       # said once
         self.assertEqual(settle.feed(3200, 0.99), 3200)
+
+    def test_an_equal_rock_after_a_pause_is_a_new_one(self):
+        settle = Settler(lambda value: True)
+        self.assertEqual(settle.feed(3200, 0.99, 10), 3200)
+        self.assertIsNone(settle.feed(None, 0, 12))     # a flicker
+        self.assertIsNone(settle.feed(3200, 0.99, 13))
+        self.assertIsNone(settle.feed(None, 0, 19))
+        self.assertEqual(settle.feed(3200, 0.99, 20), 3200)
+
+    def test_every_reading_has_a_recorded_name(self):
+        data = MiningData()
+        bases = {ore.get(key) for ore in data.ores
+                 for key in ("base", "nyx_base")} | {2000, 3000, 4000}
+        for value in {base * count for base in bases - {None}
+                      for count in range(1, 11)}:
+            scan = mininginfo.lookup(data, value)
+            if scan["found"]:
+                for name in (scan["name"], *filter(
+                        None, scan["others"].split(" or "))):
+                    self.assertTrue((ORES / f"{name.lower()}.wav").exists(),
+                                    name)
+        self.assertTrue((ORES / "or.wav").exists())
 
 
 def power_display(*systems, scale=1.0):
@@ -761,6 +808,160 @@ def item(code, number, port):
     return (f"<2026-12-24T23:25:16.100Z> [Notice] <AttachmentReceived> Player["
             f"me] Attachment[{code}_{number}, {code}, {number}] Status["
             f"persistent] Port[{port}] Elapsed[529.3] [Inventory]")
+
+
+class ServerTests(unittest.TestCase):
+    LOG = """<2026-12-27T21:00:00.000Z> [Notice] <Context Establisher Done> \
+gamerules="SC_Frontend" x
+<2026-12-27T21:18:34.500Z> [+] [CIG] {Join PU} [0] id[1] status[1] port[1]
+<2026-12-27T21:18:34.500Z> [Notice] <Join PU> address[1.2.3.4] port[1] \
+shard[pub_use1b_13459838_120] locationId[1] [Matchmaking]
+<2026-12-27T21:50:34.000Z> Requesting game mode Frontend_Main/SC_Frontend
+<2026-12-27T21:58:55.000Z> [Notice] <Join PU> address[1.2.3.4] port[1] \
+shard[pub_euw1b_13459838_230] locationId[1] [Matchmaking]
+<2026-12-27T22:58:55.000Z> [Notice] <Anything> else
+"""
+
+    def test_a_log_gives_each_visit_its_start_and_end(self):
+        first, second = read_log(self.LOG.encode())
+        self.assertEqual(first["left"] - first["at"], 1920)
+        self.assertEqual(second["left"] - second["at"], 3600)
+        self.assertEqual(split(first["shard"]), ("120", "US East", "13459838"))
+        self.assertEqual(split(second["shard"])[1], "Europe")
+        self.assertEqual(split("ptu_use1a_1_010")[1], "US East · PTU")
+        self.assertEqual(read_log(b""), [])
+
+    def test_the_log_says_when_the_main_menu_is_open(self):
+        visits, seen = Visits(), []
+        for line in self.LOG.splitlines():
+            visits.feed(line)
+            seen.append(visits.menu)
+        self.assertEqual(seen, [True, True, False, True, False, False])
+        visits.feed("<2026-12-27T23:00:00.000Z> [Notice] <SystemQuit> bye")
+        self.assertFalse(visits.menu)
+        self.assertIsNotNone(visits.list[-1]["left"])
+        visits.feed(self.LOG.splitlines()[2])
+        self.assertTrue(visits.loading)
+        visits.feed("<2026-12-27T23:09:00.000Z> Loading screen for pu : "
+                    "SC_Default closed after 60.1 seconds")
+        self.assertFalse(visits.loading)
+        menu = {"game": {"state": "GAME_STATE_FRONT_END"}}
+        self.assertEqual(rules.situation(menu), "servers")
+        self.assertEqual(rules.situation({}, True), "servers")
+        self.assertEqual(rules.situation({"game": {}}, True), "")
+        self.assertEqual(rules.situation(frame(), True), "foot")
+
+    def test_visits_are_kept_and_counted_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "servers.json"
+            config = {"clock_24h": True}
+            book = ServerBook(config, path=path)
+            visits = read_log(self.LOG.encode())
+            book.follow([visits[0], {**visits[1], "left": None}], None)
+            self.assertTrue(book.rows[0]["here"])
+            book._on_found(visits, {"LIVE/a.log": 5})   # the same, from file
+            self.assertEqual([row["stay"] for row in book.rows],
+                             ["1 h", "32 min"])
+            again = ServerBook(config, path=path)
+            self.assertEqual(again.rows, book.rows)
+            self.assertEqual(again._files, {"LIVE/a.log": 5})
+            path.write_text("broken")
+            self.assertEqual(ServerBook(config, path=path).rows, [])
+
+    def test_the_name_in_words_is_found_among_other_text(self):
+        for lines, name in (
+                (["CONNECTING TO SERVER", "SHARD:humble_spectral"],
+                 "humble_spectral"),
+                (["DELIGHTFUL_FORCE_FIELD  42 ms"], "delightful_force_field"),
+                (["pub_use1b_13459838_090", "Some_Player", "@ui_menu_play",
+                  "a/some_file.txt", "Pilot_77"], ""),
+                (["one_name", "other_name"], "")):
+            self.assertEqual(find_name(lines), name)
+
+    def test_the_name_is_read_once_from_the_menu(self):
+        from PySide6.QtCore import QCoreApplication
+        from cockpit import scanner
+
+        QCoreApplication.instance() or QCoreApplication([])
+        screen = np.full((720, 1280, 3), 18, np.uint8)
+        for text, y in (("JOINING SERVER", 300), ("humble_spectral", 640)):
+            cv2.putText(screen, text, (500, y), cv2.FONT_HERSHEY_DUPLEX, 0.9,
+                        (230, 225, 210), 1, cv2.LINE_AA)
+        game = {"left": 0, "top": 0, "width": 1280, "height": 720}
+        reader, names = scanner.ScreenReader(lambda value: False, []), []
+        reader.nameRead.connect(names.append)
+        reader._front = lambda: scanner.GAME
+        grabber = mock.Mock()
+        grabber.grab.return_value = screen
+        with patch.object(scanner.win32, "game_rect", lambda: game):
+            reader._read_name(grabber, 5.0)             # in the game
+            grabber.grab.assert_not_called()
+            reader.wanted = frozenset({"menu"})
+            blank = np.zeros_like(screen)
+            for now in range(10, 45):           # the popup: 3 pictures only
+                grabber.grab.return_value = screen if 36 <= now < 39 else blank
+                reader._read_name(grabber, now)
+                reader._read_name(grabber, now + 0.1)
+            self.assertEqual(grabber.grab.call_count, 35)
+            self.assertEqual(len(reader._looks), reader.LOOKS)
+            self.assertIsNone(reader._words)            # nothing read yet
+            reader.wanted = frozenset({"name"})
+            reader.joined = time.time()
+            for now in range(50, 53):                   # three reads find it
+                self.assertEqual(names, [])
+                reader._read_name(grabber, now)
+            self.assertEqual((names, reader._looks), (["humble_spectral"], []))
+            reader.wanted = frozenset()
+            reader._read_name(grabber, 23)
+            self.assertIsNone(reader._words)
+            self.assertEqual(grabber.grab.call_count, 35)
+
+    def test_a_name_is_kept_with_its_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "servers.json"
+            config = {"clock_24h": True}
+            book = ServerBook(config, path=path)
+            visits = [{"at": at, "shard": f"pub_use1b_1_{number}",
+                       "left": left} for at, number, left in
+                      ((1000, "010", 2000), (3000, "020", 4000),
+                       (5000, "010", None))]
+            book._on_found(visits[:2], {"LIVE/a.log": 5})
+            book.show("too_early")              # no server joined yet
+            self.assertEqual(book.nameless, 0)
+            book.follow(visits[2:], None)
+            self.assertEqual(book.nameless, 5000)
+            book.show("brave_example")
+            self.assertEqual(book.nameless, 0)
+            book.follow([{**visits[2], "left": 6000}], None)
+            again = ServerBook(config, path=path)
+            # The earlier visit to the same server gets its name as well.
+            self.assertEqual([row["name"] for row in again.rows],
+                             ["brave_example", "", "brave_example"])
+
+    def test_the_games_own_name_for_a_server_wins(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "servers.json"
+            book = ServerBook({"clock_24h": True}, path=path)
+            book.told("pub_use1b_1_010", "too_early")   # not joined yet
+            book.follow([{"at": 5000, "shard": "pub_use1b_1_010",
+                          "left": None}], None)
+            book.told("pub_use1b_1_010", "")            # often left empty
+            book.told("pub_use1b_1_020", "the_last_one")
+            self.assertEqual(book.nameless, 5000)
+            book.show("misread_name")
+            book.told("pub_use1b_1_010", "brave_example")
+            again = ServerBook({"clock_24h": True}, path=path)
+            self.assertEqual([row["name"] for row in again.rows],
+                             ["brave_example"])
+
+    def test_days_and_lengths_in_words(self):
+        noon = 1798376400.0
+        self.assertEqual(day_name(noon, noon), "Today")
+        self.assertEqual(day_name(noon - 86400, noon), "Yesterday")
+        self.assertRegex(day_name(noon - 5 * 86400, noon), r"^\w{3} \d+ Dec$")
+        self.assertRegex(day_name(noon - 400 * 86400, noon), r" 2025$")
+        self.assertEqual([length(s) for s in (20, 1500, 7200, 8040)],
+                         ["Under a minute", "25 min", "2 h", "2 h 14 min"])
 
 
 class GameLogTests(unittest.TestCase):

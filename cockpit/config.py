@@ -34,6 +34,7 @@ DEFAULTS: dict = {
     "alert_volume": 0.6,            # 0 is silent
     "alert_voice": True,
     "alert_windows": False,         # spoken by Windows, not the app's voice
+    "ore_voice": True,              # says what a scanned rock is
     "ship_motion": True,            # the hologram sways
     "service_card": True,           # repair, rearm, refuel when landed
     "clock_24h": True,

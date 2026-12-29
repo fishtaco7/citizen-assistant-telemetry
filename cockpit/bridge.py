@@ -19,6 +19,7 @@ from .mining import MiningData
 from .notes import Notes
 from .orefinder import LiveData
 from .scanner import ScreenReader
+from .servers import ServerBook
 
 REFRESH_MS = 100                    # ten screen updates a second is plenty
 LOG_LINES = 60
@@ -123,6 +124,7 @@ class Bridge(QObject):
         self._book = BlueprintBook(self)
         self._hauling = HaulBook(config, self.demo, self)
         self._notes = Notes(not self.demo, self)
+        self._servers = ServerBook(config, self.demo, self)
         self._notes.failed.connect(lambda text: self.toast.emit(text, False))
         self._frames, self._fps = FrameCounter(), 0
         self._weights = [1.0] * 4           # of the demo ship's shields
@@ -132,6 +134,8 @@ class Bridge(QObject):
         self._contract: dict = {}
         self._actions: dict = {}
         self._tab = "flight"
+        self._menu = False                  # the log says: at the main menu
+        self._loading = False               # and: joining a server
         self._log: list[dict] = []
         self._scan = mininginfo.lookup(self.data, 0)
         self._ore = ""
@@ -174,7 +178,7 @@ class Bridge(QObject):
                                    [ore["name"] for ore in self.data.ores],
                                    self)
         self.reader.regions = {area: config[key] for area, key in AREAS.items()}
-        self.reader.scanned.connect(self.lookUp)
+        self.reader.scanned.connect(self._on_scan)
         self.reader.pipsRead.connect(self._on_pips)
         self.reader.outputRead.connect(self._on_output)
         self.reader.roomRead.connect(self._on_room)
@@ -183,6 +187,7 @@ class Bridge(QObject):
         self.reader.start()
 
         self.reader.rockRead.connect(self._on_rock)
+        self.reader.nameRead.connect(self._servers.show)
         self._follow_log()
 
         self._timer = QTimer(self)
@@ -206,6 +211,7 @@ class Bridge(QObject):
         self._second.stop()
         self._notes.save()
         self._hauling.close()
+        self._servers.close()
         self.reader.stop()
         if self._game_log is not None:
             self._game_log.stop()
@@ -231,12 +237,21 @@ class Bridge(QObject):
         # Without the game's data, the open Mining tab says it is wanted.
         scanning = (mode in rules.MINING_MODES if client.status == "live"
                     else self._tab == "mining")
+        told = frame.get("game", {}).get("debug", {})
+        self._servers.told(told.get("shard_id", ""),
+                           told.get("shard_name", "").strip())
         wanted = set()
         if self.config["auto_read"] and not self.demo:
             if scanning:
                 wanted |= {"scan", "cargo", "rock"}
             if "vehicle" in frame or client.status != "live":
                 wanted |= {"pips", "output"}
+        if self.config["auto_read"] and not self.demo:
+            self.reader.joined = self._servers.nameless
+            if self._menu:
+                wanted.add("menu")
+            elif self._loading and self.reader.joined:
+                wanted.add("name")
         self.reader.wanted = frozenset(wanted)
         power = frame.get("vehicle", {}).get("state", {}).get("power")
         self.reader.online = power and tuple(
@@ -244,6 +259,11 @@ class Bridge(QObject):
             ("weapons", "engines", "shield_generators"))
         self._watch(frame)
         self._read_log(client.contract)
+        if self.config["auto_switch"]:
+            tab = self._switcher.update(rules.situation(frame, self._menu),
+                                        time.monotonic())
+            if tab:
+                self._show(tab)
         if frame is self._raw:
             return
         self._frame = self._demo_shields(frame) if self.demo else frame
@@ -259,12 +279,6 @@ class Bridge(QObject):
 
         for line in self._changes.lines(frame, client.take_events()):
             self._note(time.time(), line)
-
-        if self.config["auto_switch"]:
-            tab = self._switcher.update(rules.situation(frame),
-                                        time.monotonic())
-            if tab:
-                self._show(tab)
 
     def _note(self, when: float, text: str, tone: str = "") -> None:
         """Add a line to the event log, newest first."""
@@ -289,6 +303,7 @@ class Bridge(QObject):
         elif self.config["game_log"]:
             self._game_log = gamelog.LogReader(gamelog.find_log(self._profile))
             self._game_log.start()
+            self._servers.look(self._game_log.path)
 
     def _read_log(self, tracked: dict) -> None:
         reader = self._game_log
@@ -297,6 +312,11 @@ class Bridge(QObject):
                                         or reader.fresh)
         state = (reader.state if known else
                  {"personal": gamelog.PlayerLog().personal(0), "jobs": []})
+        self._menu = state.get("menu", False)
+        self._loading = state.get("loading", False)
+        if reader is not None:
+            self._servers.follow(reader.state["visits"],
+                                 None if known else reader.grown)
         while known and reader.events:
             when, text, tone = reader.events.popleft()
             if tone == "refinery":
@@ -512,6 +532,23 @@ class Bridge(QObject):
         self.sounder.stop()
         self.alertChanged.emit()
 
+    def _name_ore(self, names: list[str]) -> None:
+        self.sounder.name(names, self.config["alert_volume"],
+                          self.config["alert_windows"])
+
+    def _on_scan(self, value: int) -> None:
+        """A rock's number was read from the game screen."""
+        self.lookUp(value)
+        # Other ships scan for other things. Without the game's data the ship
+        # is unknown, and only the open Mining tab gets a scan read at all.
+        mining = (self.client.status != "live"
+                  or rules.in_miner(self.client.frame))
+        # A red warning has the floor; the rock is still on the Mining tab.
+        if (self.config["ore_voice"] and mining and self._scan["found"]
+                and not self._alert.get("red")):
+            self._name_ore([self._scan["name"], *filter(
+                None, self._scan["others"].split(" or "))])
+
     @Slot(str, bool)
     def setAlert(self, key: str, on: bool) -> None:
         self.save("alerts", {**self.config["alerts"], key: on})
@@ -696,13 +733,15 @@ class Bridge(QObject):
             self.tabChanged.emit()
             if tab == "finder":
                 self._open_finder()
+            elif tab == "servers":
+                self._servers.refresh()     # "Today" may be yesterday by now
 
     @Property("QVariantMap", notify=settingsChanged)
     def settings(self):
         values = {key: self.config[key] for key in
                   ("auto_switch", "key_presses", "auto_read", "mfds", "deck",
                    "screen", "alert_volume", "alert_voice",
-                   "alert_windows", "ship_motion",
+                   "alert_windows", "ore_voice", "ship_motion",
                    "service_card", "clock_24h", "game_log",
                    "targets", "laser_counted")}
         values["alerts"] = {key: self.config["alerts"].get(key, True)
@@ -722,6 +761,10 @@ class Bridge(QObject):
         self.settingsChanged.emit()
         if key == "game_log":
             self._follow_log()
+        if key == "clock_24h":
+            self._servers.refresh()
+        if key == "ore_voice" and value:
+            self._name_ore(["Lindinium"])       # how it will sound
         if key == "screen":
             self.screenWanted.emit(value)
 
@@ -798,6 +841,10 @@ class Bridge(QObject):
     @Property(QObject, constant=True)
     def hauling(self):
         return self._hauling
+
+    @Property(QObject, constant=True)
+    def servers(self):
+        return self._servers
 
     @Property(QObject, constant=True)
     def notes(self):

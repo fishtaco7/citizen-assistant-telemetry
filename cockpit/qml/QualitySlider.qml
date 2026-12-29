@@ -19,8 +19,8 @@ Item {
         Timer { interval: 400; running: area.pressed; onTriggered: again.start() }
         Timer { id: again; interval: 45; repeat: true; onTriggered: area.pressed ? slider.moved(slider.value + step.by * 5) : stop() }
     }
-    Step { id: less; text: "−"; by: -1 }
-    Step { id: more; text: "+"; anchors { right: number.left; rightMargin: 8 } }
+    Step { id: less; objectName: slider.objectName + "-less"; text: "−"; by: -1 }
+    Step { id: more; objectName: slider.objectName + "-more"; text: "+"; anchors { right: number.left; rightMargin: 8 } }
     Label { id: number; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 74; horizontalAlignment: Text.AlignRight; text: slider.shown; size: 28; font.weight: Font.Bold }
     Item {
         id: track
@@ -31,6 +31,7 @@ Item {
         Rectangle { x: parent.width * track.part - 16; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 16; color: drag.pressed ? "#4fd1e0" : "#e8f4ff" }
         MouseArea {
             id: drag
+            objectName: slider.objectName + "-drag"
             anchors { fill: parent; leftMargin: -20; rightMargin: -20 } preventStealing: true
             function go(x) { var raw = slider.least + (x - 20) / track.width * (slider.most - slider.least); slider.moved(Math.max(slider.least, Math.min(slider.most, Math.round(raw / slider.by) * slider.by))) }
             onPressed: function(touch) { go(touch.x) }

@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .gear import kind_of_gun, mod_of, weight_of
+from .servers import Visits
 
 DATA = Path(__file__).with_name("data") / "handheld.json"
 SLOTS = (("wep_stocked_2", "BACK 1"), ("wep_stocked_3", "BACK 2"),
@@ -88,6 +89,7 @@ class PlayerLog:
         self.finished: list[tuple[float, str]] = []     # time, contract
         self._told: set[str] = set()        # missions whose end is reported
         self._kinds: dict[str, str] = {}    # mission -> contract in the files
+        self.servers = Visits()
         self._open = ""             # a notice that runs over several lines
 
     def feed(self, line: str) -> list[tuple[float, str, str]]:
@@ -100,6 +102,7 @@ class PlayerLog:
         elif 'Added notification "' in line and '" [' not in line:
             self._open = line
             return []
+        self.servers.feed(line)
         if "<AttachmentReceived>" in line:
             return self._item(line)
         elif "Added notification" in line:
@@ -384,7 +387,8 @@ class LogReader(threading.Thread):
     def __init__(self, path: Path | None):
         super().__init__(name="game-log", daemon=True)
         self.path = path
-        self.state: dict = {"personal": PlayerLog().personal(0), "jobs": []}
+        self.state: dict = {"personal": PlayerLog().personal(0), "jobs": [],
+                            "visits": [], "menu": False, "loading": False}
         self.events: deque = deque(maxlen=200)
         self.finished: deque = deque(maxlen=20)
         self._log = PlayerLog()
@@ -430,9 +434,17 @@ class LogReader(threading.Thread):
         self._log.finished.clear()
         self.state = {
             "personal": self._log.personal(time.time()),
+            "visits": [dict(row) for row in self._log.servers.list],
+            "menu": self._log.servers.menu,
+            "loading": self._log.servers.loading,
             "jobs": [{"title": job["title"], "id": job["id"],
                       "goals": dict(job["goals"])}
                      for job in self._log.contracts.values()]}
+
+    @property
+    def grown(self) -> float:
+        """When the game last wrote to it."""
+        return self._grown
 
     @property
     def fresh(self) -> bool:

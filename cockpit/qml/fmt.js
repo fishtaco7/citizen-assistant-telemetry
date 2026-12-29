@@ -39,6 +39,9 @@ function critical(actor) {
 }
 function level(v) { return v < 0.25 ? "#e86a6a" : v < 0.5 ? "#ffb020" : "#3fcfae" }
 function need(v) { return v < 0.5 ? "#e86a6a" : v < 0.95 ? "#ffb020" : "#5ed68a" }
+// The ship's own warning lights, by what they stand for.
+var SYSTEMS = { pwr: "POWER", wpn: "WEAPONS", thr: "THRUSTERS", shld: "SHIELDS", cool: "COOLING",
+                qdrv: "QUANTUM DRIVE", radr: "RADAR", prox: "PROXIMITY", hit: "HIT", misl: "MISSILE" }
 function lamp(v) {
     v = v || ""
     if (v.indexOf("MAJOR") >= 0) return "#e86a6a"

@@ -1,7 +1,11 @@
 """Which tab fits the moment, and what changed since the last frame."""
 from __future__ import annotations
 
+import re
+
 MINING_MODES = ("ACTOR_OPERATOR_MODE_MINING", "ACTOR_OPERATOR_MODE_SCANNING")
+MINING_SHIPS = re.compile(
+    r"prospector|golem|orion|arrastra|(?<![a-z])(mole|roc)(?![a-z])", re.I)
 MISSILE = ("ANNUNCIATOR_STATE_MAJOR_FLASHING", "ANNUNCIATOR_STATE_MAJOR_ON",
            "ANNUNCIATOR_STATE_MINOR_FLASHING", "ANNUNCIATOR_STATE_MINOR_ON")
 
@@ -15,9 +19,22 @@ EVENT_TEXT = {
 }
 
 
-def situation(frame: dict) -> str:
-    """'foot', 'flight', 'mining', or '' while that is not known."""
-    if frame.get("game", {}).get("state") != "GAME_STATE_IN_GAME":
+def in_miner(frame: dict) -> bool:
+    """The player sits in a ship or vehicle made for mining."""
+    ship = frame.get("vehicle", {}).get("state", {})
+    return bool(MINING_SHIPS.search(
+        f"{ship.get('name', '')} {ship.get('class_name', '')}"))
+
+
+def situation(frame: dict, menu: bool = False) -> str:
+    """'foot', 'flight', 'mining', 'servers', or '' to leave the tab alone.
+
+    ``menu``: the log says the main menu is open, which counts without data.
+    """
+    game = frame.get("game", {}).get("state")
+    if game == "GAME_STATE_FRONT_END" or (menu and not frame):
+        return "servers"
+    if game != "GAME_STATE_IN_GAME":
         return ""
     state = frame.get("actor", {}).get("state")
     if not state:
@@ -25,8 +42,11 @@ def situation(frame: dict) -> str:
     if "vehicle" not in frame:
         return ("" if state.get("locomotion") == "ACTOR_LOCOMOTION_STATE_SEATED"
                 else "foot")
-    return ("mining" if state.get("operator_mode") == "ACTOR_OPERATOR_MODE_MINING"
-            else "flight")
+    mode = state.get("operator_mode")
+    if mode == "ACTOR_OPERATOR_MODE_SCANNING":
+        # Miners scan for rocks between lasers; elsewhere a scan changes nothing.
+        return "mining" if in_miner(frame) else ""
+    return "mining" if mode == "ACTOR_OPERATOR_MODE_MINING" else "flight"
 
 
 class TabSwitcher:

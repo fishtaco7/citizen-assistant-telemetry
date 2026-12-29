@@ -117,6 +117,45 @@ def _wing(stations, material=HULL):
     return out
 
 
+def _block(rings, material=HULL):
+    """Armour with hard edges, through rings (y, ((x, z), ...)) that all have
+    the same number of corners. Each ring should bulge outwards."""
+    loops = [[(x, y, z) for x, z in corners] for y, corners in rings]
+    count = len(loops[0])
+    faces = [loops[0][::-1], loops[-1]]
+    for one, two in zip(loops, loops[1:]):
+        for i in range(count):
+            a, b, c, d = one[i], one[(i + 1) % count], two[(i + 1) % count], two[i]
+            # Four corners are seldom level, so every side is two triangles.
+            faces += [[a, b, c], [a, c, d]]
+    inside = np.mean([point for loop in loops for point in loop], axis=0)
+    volume = 0
+    for face in faces:
+        corners = np.asarray(face) - inside
+        for b, c in zip(corners[1:], corners[2:]):
+            volume += np.dot(corners[0], np.cross(b, c))
+    return [(face if volume > 0 else face[::-1], material) for face in faces]
+
+
+def _box(x1, x2, y1, y2, z1, z2, material=HULL):
+    ring = ((x1, z1), (x2, z1), (x2, z2), (x1, z2))
+    return _block([(y1, ring), (y2, ring)], material)
+
+
+def _tube(x, z, profile, material=HULL):
+    """A round body along the ship, through (y, radius)."""
+    angles = np.linspace(0, 2 * np.pi, 25 if _fine else 11)[:-1]
+    return _block([(y, [(x + r * np.cos(a), z + r * np.sin(a))
+                        for a in angles]) for y, r in profile], material)
+
+
+def _glow(x, y, z, radius):
+    """The lit end of an engine, seen from behind."""
+    angles = np.linspace(0, 2 * np.pi, 25 if _fine else 9)[:-1]
+    return [([(x + radius * np.cos(a), y, z + radius * np.sin(a))
+              for a in angles], ENGINE)]
+
+
 def _engine(x, y, z, radius, length=0.3):
     out = _loft([(y, z, radius * .8, radius * .8),
                  (y + length * .3, z, radius, radius),

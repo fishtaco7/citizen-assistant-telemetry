@@ -29,16 +29,21 @@ ColumnLayout {
                 anchors.fill: parent; columns: 2; rowSpacing: 10; columnSpacing: 10
                 Repeater {
                     model: [["Coupled", "ifcs_coupled", "v_ifcs_vector_decoupling_toggle"], ["G-safe", "ifcs_g_safe", "v_ifcs_toggle_gforce_safety"],
-                            ["Gravity assist", "ifcs_gravity_compensation", "v_ifcs_gravity_compensation_toggle"], ["Wind assist", "ifcs_wind_compensation", "v_ifcs_wind_compensation_toggle"],
+                            ["VTOL", "vtol", "v_vtol_toggle"], ["Wind assist", "ifcs_wind_compensation", "v_ifcs_wind_compensation_toggle"],
                             ["Collision assist", "ifcs_proximity_assist", "v_ifcs_proximity_assist_toggle"], ["Speed limiter", "ifcs_speed_limiter", "v_ifcs_speed_limiter_toggle"],
-                            ["Aim assist (ESP)", "ifcs_esp", "v_ifcs_toggle_esp"], ["Stability", "ifcs_stability", "v_ifcs_stability_toggle"]]
+                            ["Lights", "lights", "v_lights"], ["Stability", "ifcs_stability", "v_ifcs_stability_toggle"]]
                     TouchButton {
                         required property var modelData
                         objectName: modelData[1]
-                        readonly property var value: Bridge.vehicle.flight?.settings?.[modelData[1]]
+                        // VTOL and the lights are not settings, the game reports them elsewhere.
+                        readonly property string vtol: F.word(Bridge.vehicle.flight?.state?.vtol, "VEHICLE_COMPONENT_DEPLOYMENT_STATE_")
+                        readonly property bool moving: modelData[1] === "vtol" && vtol.slice(-3) === "ING"
+                        readonly property var value: modelData[1] === "vtol" ? { enabled: vtol !== "", active: vtol.indexOf("DEPLOY") === 0 }
+                            : modelData[1] === "lights" ? { enabled: !!Bridge.vehicle.name, active: !!Bridge.vehicle.lights_enabled }
+                            : Bridge.vehicle.flight?.settings?.[modelData[1]]
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1
                         text: modelData[0]; action: modelData[2]; size: 19; on: !!value?.active; dim: !value?.enabled
-                        sub: !value?.enabled ? "NOT ON THIS SHIP" : on ? "ON" : "OFF"
+                        sub: !value?.enabled ? "NOT ON THIS SHIP" : moving ? "MOVING" : on ? "ON" : "OFF"
                     }
                 }
             }

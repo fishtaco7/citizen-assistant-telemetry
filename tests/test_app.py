@@ -1,20 +1,24 @@
 """The whole app against a made-up game that speaks the real protocol."""
+import ctypes
 import os
+import sys
 import tempfile
 import time
 import unittest
+from ctypes import wintypes
 from unittest import mock
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QObject, QPoint, QPointF, Qt, qInstallMessageHandler  # noqa: E402
+from shiboken6 import VoidPtr  # noqa: E402
+from PySide6.QtCore import QByteArray, QObject, QPoint, QPointF, Qt, qInstallMessageHandler  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import cockpit.main as main  # noqa: E402
-from cockpit import updater
+from cockpit import rules, updater
 from cockpit.bridge import SHIELDS, Bridge  # noqa: E402
 from cockpit.client import TelemetryClient  # noqa: E402
 from cockpit.config import Config  # noqa: E402
@@ -126,6 +130,41 @@ class AppTests(unittest.TestCase):
         feed(UP, 1, place)
         self.assertEqual(self.bridge.gadget, "OptiMax")
 
+    def test_the_cross_closes_the_settings_first_and_then_the_app(self):
+        root, quits = self.window.rootObject(), []
+        self.bridge.quitWanted.connect(lambda: quits.append(1))
+        cross = self.item("closeButton")
+        at = cross.mapToScene(QPointF(cross.width() / 2, cross.height() / 2))
+        feed = self.window._touch.feed
+
+        def touch(seconds):
+            feed(DOWN, 1, at)
+            QTest.qWait(int(seconds * 1000))
+            feed(UP, 1, at)
+            QTest.qWait(50)
+
+        for seconds in (1.0, 0.05):             # held, and only tapped
+            root.setProperty("setupOpen", True)
+            touch(seconds)
+            self.assertFalse(root.property("setupOpen"))
+            self.assertEqual(quits, [])
+        touch(0.05)
+        self.assertEqual((quits, self.toasts[-1][0]), ([], "Hold to close"))
+        touch(1.0)
+        self.assertEqual(quits, [1])
+
+    def test_a_hold_counts_while_the_screen_draws_slowly(self):
+        quits = []
+        self.bridge.quitWanted.connect(lambda: quits.append(1))
+        cross = self.item("closeButton")
+        at = cross.mapToScene(QPointF(cross.width() / 2, cross.height() / 2))
+        self.window._touch.feed(DOWN, 1, at)
+        time.sleep(0.9)                         # no frame is drawn meanwhile
+        self.assertEqual(quits, [])
+        self.window._touch.feed(UP, 1, at)
+        QTest.qWait(50)
+        self.assertEqual(quits, [1])
+
     def test_a_finger_scrolls_a_list(self):
         self.bridge.setTab("mining")
         QTest.qWait(300)
@@ -149,9 +188,9 @@ class AppTests(unittest.TestCase):
         self.assertTrue(wait(lambda: self.names() == [LIMITER]))
         self.bridge.setTab("flight")
         QTest.qWait(150)
-        self.press(1874, 228)                       # SHIELDS, a brush
+        self.press(1918, 228)                      # SHIELDS, a brush
         self.assertEqual(self.names(), [LIMITER])
-        self.press(1874, 228, hold=1000)
+        self.press(1918, 228, hold=1000)
         self.assertTrue(wait(lambda: self.names() ==
                              [LIMITER, "v_power_toggle_shields"]))
         self.assertTrue(wait(lambda: self.bridge.vehicle["power"]
@@ -162,11 +201,11 @@ class AppTests(unittest.TestCase):
         self.bridge.demo = False
         self.bridge.sender.press = (lambda keys, hold:
                                     pressed.append((keys, hold)) or "ok")
-        self.press(1430, 434)                       # weapons +, still off
+        self.press(1486, 451)                      # weapons +, still off
         self.assertEqual(pressed, [])
         self.assertIn("Settings", self.toasts[-1][0])
         self.bridge.save("key_presses", True)
-        for x, y in ((1430, 434), (1306, 434), (1430, 522)):
+        for x, y in ((1486, 451), (1365, 451), (1486, 527)):
             self.press(x, y)
         self.assertTrue(wait(lambda: len(pressed) == 3))
         self.assertEqual(pressed, [("f5", False), ("f5+lalt", False),
@@ -180,7 +219,7 @@ class AppTests(unittest.TestCase):
 
     def test_every_tab_and_page_loads_without_a_complaint(self):
         tabs = ("flight", "foot", "mfd", "mining", "finder", "hauling",
-                "blueprints", "notes", "keys")
+                "blueprints", "notes", "keys", "servers")
         for tab in tabs:
             self.bridge.setTab(tab)
             QTest.qWait(120)
@@ -291,6 +330,36 @@ class AppTests(unittest.TestCase):
         again = Config(self.config.path)
         self.assertEqual((again["hauling"]["hold"], again["hauling"]["rank"]),
                          (32, "TRAINEE"))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows messages")
+    def test_a_touch_leaves_the_game_in_front(self):
+        def tell(what, word=0):
+            msg = wintypes.MSG(None, what, word, 0)
+            return self.window.nativeEvent(
+                QByteArray(b"windows_generic_MSG"),
+                VoidPtr(ctypes.addressof(msg)))
+        game, own, raised = 4242, int(self.window.winId()), []
+        self.window._second = True
+        with mock.patch.object(main, "other_front", lambda: game), \
+                mock.patch.object(main, "front", lambda: at[0]), \
+                mock.patch.object(main, "bring_front", raised.append):
+            at = [game]
+            for ask in (main.MOUSE_ACTIVATE, main.POINTER_ACTIVATE):
+                self.assertEqual(tell(ask), (True, main.STAY_BEHIND))
+            tell(main.ACTIVATE, 1)              # but the game is in front
+            QTest.qWait(30)
+            self.assertEqual(raised, [])
+            at[0] = own                         # it got there all the same
+            tell(main.ACTIVATE, 1)
+            self.assertTrue(wait(lambda: raised == [game]))
+            self.window.keep_game_focus(False)  # typing needs it in front
+            self.assertNotEqual(tell(main.MOUSE_ACTIVATE),
+                                (True, main.STAY_BEHIND))
+            tell(main.ACTIVATE, 1)
+            QTest.qWait(30)
+            self.assertEqual(raised, [game])
+            self.window.keep_game_focus(True)
+            self.assertEqual(raised, [game, game])
 
     def test_notes_are_typed_and_the_keyboard_goes_back(self):
         focus = []
@@ -427,6 +496,85 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.bridge.tab, "blueprints")
         self.assertEqual(self.bridge.book.recipe["name"], first)
 
+    def test_shields_are_hidden_in_navigation_mode_while_off(self):
+        self.assertTrue(wait(lambda: self.bridge.tab == "flight"))
+        QTest.qWait(300)
+        self.settle()
+        self.assertIsNotNone(self.item("ship-shields"))
+        self.game.on["nav"] = True          # still up: still shown
+        QTest.qWait(500)
+        self.settle()
+        self.assertIsNotNone(self.item("ship-shields"))
+        self.game.on["shields"] = False
+        self.assertTrue(wait(lambda: self.bridge.vehicle["power"].get(
+            "shield_generators") is False or not self.bridge.vehicle[
+                "shields"].get("level")))
+        QTest.qWait(300)
+        self.settle()
+        self.assertIsNone(self.item("ship-shields"))
+        self.assertIsNotNone(self.item("ship-health"))
+        self.game.on["nav"] = False         # off in a fight: shown again
+        QTest.qWait(500)
+        self.settle()
+        self.assertIsNotNone(self.item("ship-shields"))
+
+    def test_the_main_menu_opens_the_servers(self):
+        self.assertTrue(wait(lambda: self.bridge.tab == "flight"))
+        frame = {"game": {"state": "GAME_STATE_FRONT_END"}}
+        self.game.stop()
+        self.assertTrue(wait(lambda: not self.bridge.client.frame, 8))
+        self.bridge.client.stop()
+        self.bridge.client.frame = frame
+        self.assertTrue(wait(lambda: self.bridge.tab == "servers"))
+        QTest.qWait(200)
+        self.settle()
+        self.assertEqual(self.item("lastServer").property("text"),
+                         "independent_clouds")
+        self.assertEqual(self.item("lastName").property("text"),
+                         "pub_use1b_13459838_090")
+        self.assertEqual(self.bridge.servers.rows[0]["stay"], "You are here")
+        self.assertEqual(self.bridge.servers.often[0]["number"], "240")
+
+    def test_the_server_name_comes_from_the_games_data(self):
+        told = []
+        self.bridge.servers.told = lambda *words: told.append(words)
+        self.bridge.client.stop()
+        for debug in ({"shard_id": "a_1", "shard_name": "brave_example "},
+                      {"shard_id": "a_1"}):
+            self.bridge.client.frame = {"game": {"debug": debug}}
+            self.bridge.refresh()
+        self.assertEqual(told[-2:], [("a_1", "brave_example"), ("a_1", "")])
+
+    def test_a_scanned_rock_is_named_aloud(self):
+        said = []
+        self.bridge.sounder.name = lambda names, *_rest: said.append(names)
+        self.bridge.reader.scanned.emit(3400)           # in a Hornet
+        self.assertEqual(self.bridge.scan["name"], "Lindinium")
+        self.assertEqual(said, [])
+        self.game.scene = "mining"
+        self.assertTrue(wait(lambda: rules.in_miner(self.bridge.client.frame)))
+        self.bridge.reader.scanned.emit(3400)
+        self.bridge.reader.scanned.emit(16000)
+        self.assertEqual(said, [["Lindinium"],
+                                ["Debris", "Savrilium", "ROC deposit"]])
+        self.bridge.lookUp(4270)                    # typed by hand
+        self.bridge.setTab("mining")
+        QTest.qWait(200)
+        self.tap("oreVoice")
+        self.assertFalse(self.config["ore_voice"])
+        self.bridge.reader.scanned.emit(4270)
+        self.assertEqual(self.bridge.scan["name"], "Iron")
+        self.assertEqual(len(said), 2)
+        self.tap("settingsButton")
+        self.tap("page-alerts")
+        self.tap("choice-ore_voice")
+        self.assertTrue(self.config["ore_voice"])
+        self.assertEqual(said.pop(), ["Lindinium"])     # a sample
+        self.game.warnings["misl"] = 6
+        self.assertTrue(wait(lambda: self.bridge.alert.get("red")))
+        self.bridge.reader.scanned.emit(3400)
+        self.assertEqual(len(said), 2)
+
     def test_alert_settings(self):
         self.tap("settingsButton")
         self.tap("page-display")
@@ -434,8 +582,11 @@ class AppTests(unittest.TestCase):
         self.tap("test-hull")
         self.assertTrue(wait(lambda: self.bridge.alert.get("test")))
         self.bridge.silenceAlert()
-        self.tap("louder")
-        self.assertEqual(self.config["alert_volume"], 0.7)
+        self.tap("volume-more")
+        self.assertEqual(self.config["alert_volume"], 0.61)
+        self.tap("volume-less")
+        self.tap("volume-drag")
+        self.assertEqual(self.config["alert_volume"], 0.5)
         self.tap("voice-windows")
         self.assertTrue(self.config["alert_windows"])
         self.tap("voice-own")
@@ -598,6 +749,12 @@ class AppTests(unittest.TestCase):
         self.assertEqual(ores.property("count"), 1)
         self.assertEqual(Config(self.config.path)["targets"], ["Gold"])
 
+    def test_the_bottom_bar_names_what_needs_you(self):
+        self.game.warnings = {"shld": 6, "cool": 1}
+        self.assertTrue(wait(lambda: self.item("needs-shld")))
+        self.assertEqual(self.item("needs-shld").property("text"), "SHIELDS")
+        self.assertTrue(wait(lambda: not self.item("needs-cool")))
+
     def test_low_levels_flash_until_they_are_better(self):
         self.bridge.setTab("foot")
         QTest.qWait(200)
@@ -606,7 +763,7 @@ class AppTests(unittest.TestCase):
                        if self.item(f"stat-{name}").property("critical")]
         self.assertEqual(red(), [])
         self.game.vitals = {"oxygen": 0, "hunger": 24, "thirst": 25,
-                            "body_temperature": 41}
+                            "body_temperature": 33}
         self.assertTrue(wait(lambda: red() == ["OXYGEN", "FOOD", "BODY"]))
         seen = set()
         self.assertTrue(wait(lambda: seen.add(
@@ -630,7 +787,7 @@ class AppTests(unittest.TestCase):
                 self.bridge.silenceAlert()
                 QTest.qWait(300)
             self.assertEqual(self.bridge.alert, {})
-        self.game.vitals = {"body_temperature": 44}
+        self.game.vitals = {"body_temperature": 30}
         self.assertTrue(wait(lambda: red() == ["BODY"]))
         QTest.qWait(300)
         self.assertEqual(self.bridge.alert, {})     # flashes, but no warning
@@ -639,6 +796,34 @@ class AppTests(unittest.TestCase):
         self.assertEqual(red(), [])
         for name in ("OXYGEN", "AIR"):
             self.assertEqual(self.item(f"stat-{name}").property("value"), "—")
+
+    def test_vtol_and_lights_are_on_the_flight_settings(self):
+        self.bridge.setTab("mfd")
+        QTest.qWait(200)
+        for name, action in (("vtol", "v_vtol_toggle"), ("lights", "v_lights")):
+            self.assertTrue(wait(lambda: self.item(name).property("sub")
+                                 == "OFF"))
+            self.tap(name)
+            self.assertTrue(wait(lambda: self.item(name).property("sub")
+                                 == "ON"), name)
+            self.assertEqual(self.names()[-1], action)
+
+    def test_only_a_cold_body_flashes_among_the_tiles(self):
+        self.bridge.setTab("foot")
+        QTest.qWait(200)
+        red = lambda: [name for name in ("AIR", "OUTSIDE", "BODY", "RADIATION",
+                                         "CRIMESTAT", "DRUG LEVEL")
+                       if self.item(f"stat-{name}").property("critical")]
+        self.game.surroundings = {"external_temperature": -120,
+                                  "ambient_radiation_rate": 0.9}
+        self.game.vitals = {"body_temperature": 41}
+        self.assertTrue(wait(lambda: "0.90" in self.item(
+            "stat-RADIATION").property("value")))
+        self.assertEqual(red(), [])
+        self.game.vitals = {"body_temperature": 33}
+        self.assertTrue(wait(lambda: red() == ["BODY"]))
+        self.game.vitals = {}
+        self.assertTrue(wait(lambda: red() == []))
 
     def test_update_button_checks_then_installs_then_restarts(self):
         restarts = []

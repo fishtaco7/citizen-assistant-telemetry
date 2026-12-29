@@ -29,11 +29,13 @@ class Simulator:
         self.on = {"weapons": True, "engines": True, "shields": True,
                    "lights": False, "gear": False, "gsafe": True,
                    "proximity": True, "coupled": True, "limiter": False,
+                   "vtol": False,
                    "gravity": True, "esp": True, "nav": False,
                    "gimbals": True, "stagger": False, "power": True}
         self.warnings: dict[str, int] = {}      # annunciator -> its state
         self.doors_open = False
         self.vitals: dict[str, float] = {}     # to try out low levels
+        self.surroundings = {}          # readings to show instead
         self._started = time.monotonic()
         self._sequence = 0
         self._server = grpc.server(futures.ThreadPoolExecutor(8))
@@ -88,6 +90,7 @@ class Simulator:
                           ("shields", "v_power_toggle_shields"),
                           ("power", "v_power_toggle"), ("lights", "v_lights"),
                           ("gear", "v_toggle_landing_system"),
+                          ("vtol", "v_vtol_toggle"),
                           ("gsafe", "v_ifcs_toggle_gforce_safety"),
                           ("proximity", "v_ifcs_proximity_assist_toggle"),
                           ("coupled", "v_ifcs_vector_decoupling_toggle"),
@@ -147,6 +150,8 @@ class Simulator:
         actor.environment.external_temperature = -15.2 + wave
         actor.environment.ambient_radiation_rate = 0.01
         actor.environment.breathable_atmosphere = False
+        for name, value in self.surroundings.items():
+            setattr(actor.environment, name, value)
         state = actor.state
         state.player_name = "DemoPilot"
         state.uec_balance = 1_284_650
@@ -203,7 +208,7 @@ class Simulator:
         state.master_mode.spooled = True
         flight = state.flight
         flight.state.gear = 3 if on["gear"] else 1
-        flight.state.vtol = 1
+        flight.state.vtol = 3 if on["vtol"] else 1
         dials = flight.instruments
         fast = scene == "quantum"
         dials.speed = 60_000_000 if fast else 131 + 20 * wave

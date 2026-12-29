@@ -48,6 +48,8 @@ def solid_models() -> bool:
 
 
 GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
+ACTIVATE, MOUSE_ACTIVATE, POINTER_ACTIVATE = 0x0006, 0x0021, 0x024B
+STAY_BEHIND = 3                     # MA_NOACTIVATE and PA_NOACTIVATE
 
 
 def is_edge(name: str, width: int, height: int) -> bool:
@@ -70,10 +72,34 @@ def pick_screen(wanted: str):
     return None
 
 
+def front():
+    import ctypes
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    return user32.GetForegroundWindow()
+
+
+def other_front():
+    """The window in front, or None when it is one of this app's own."""
+    import ctypes
+    from ctypes import wintypes
+    handle, owner = front(), wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(handle),
+                                                  ctypes.byref(owner))
+    return handle if handle and owner.value != os.getpid() else None
+
+
+def bring_front(handle) -> None:
+    import ctypes
+    ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(handle))
+
+
 class Window(QQuickView):
     def __init__(self, bridge: Bridge):
         super().__init__()
         self._before = None         # the window that had the keyboard
+        self._typing = False
+        self._second = False        # fills a screen of its own
         self._touch = Touch(self)
         self.setTitle(TITLE)
         qmlRegisterType(ShipView, "Cockpit", 1, 0, "ShipView")
@@ -94,12 +120,32 @@ class Window(QQuickView):
         super().closeEvent(event)
 
     def nativeEvent(self, kind, message):
+        if sys.platform == "win32" and not self._typing:
+            from ctypes import wintypes
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message in (MOUSE_ACTIVATE, POINTER_ACTIVATE):
+                # The style alone does not stop a touch: the game went to
+                # the background and turned its sound off.
+                self._before = other_front() or self._before
+                return True, STAY_BEHIND
+            if msg.message == ACTIVATE and msg.wParam & 0xFFFF:
+                QTimer.singleShot(0, self._give_back)
         if self._touch.native(int(message)):
             return True, 0
         return super().nativeEvent(kind, message)
 
+    def _give_back(self) -> None:
+        """In front without a reason: the game gets its place back."""
+        if (self._second and not self._typing and self._before
+                and front() == int(self.winId())):
+            bring_front(self._before)
+
     def place(self, wanted: str) -> None:
         screen = pick_screen(wanted)
+        self._second = (screen is not None
+                        and screen != QGuiApplication.primaryScreen())
+        if sys.platform == "win32":
+            self._before = other_front() or self._before
         if screen is None:
             self.setFlags(Qt.WindowType.Window)
             area = QGuiApplication.primaryScreen().availableGeometry()
@@ -108,7 +154,7 @@ class Window(QQuickView):
             self.showNormal()
         else:
             flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
-            if screen != QGuiApplication.primaryScreen():
+            if self._second:
                 # iCUE keeps its own dashboard on top of a Xeneon Edge.
                 flags |= Qt.WindowType.WindowStaysOnTopHint
             self.setFlags(flags)
@@ -124,7 +170,6 @@ class Window(QQuickView):
         import ctypes
         user32 = ctypes.windll.user32
         user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-        user32.GetForegroundWindow.restype = ctypes.c_void_p
         user32.SetWindowLongPtrW.argtypes = (
             ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t)
         handle = ctypes.c_void_p(int(self.winId()))
@@ -132,13 +177,14 @@ class Window(QQuickView):
         style = (style | WS_EX_NOACTIVATE if keep
                  else style & ~WS_EX_NOACTIVATE)
         user32.SetWindowLongPtrW(handle, GWL_EXSTYLE, style)
+        typed, self._typing = self._typing, not keep
         if not keep:
             # Typing: borrow the keyboard, and give it back afterwards.
-            self._before = user32.GetForegroundWindow()
+            self._before = other_front() or self._before
             self.requestActivate()
-        elif self._before:
-            user32.SetForegroundWindow(ctypes.c_void_p(self._before))
-            self._before = None
+        elif (typed and self._before
+                and front() == int(self.winId())):
+            bring_front(self._before)
 
 
 def main() -> int:

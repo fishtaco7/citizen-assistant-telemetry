@@ -44,7 +44,7 @@ IMPACT_SECONDS = 5.0
 
 
 def body(actor: dict) -> set[str]:
-    """What you run out of. Temperature only flashes on the On Foot tab."""
+    """What you run out of. Temperature only flashes on the FPS tab."""
     vitals = actor.get("vitals", {})
     # The game leaves out numbers that are zero, but still sends "max".
     share = {name: gauge.get("current", 0.0) / gauge["max"]
@@ -164,6 +164,7 @@ TONES = {"missile": ((950, 1500, .11), (0, 0, .03), (950, 1500, .11),
 
 
 VOICE = Path(__file__).parent / "voice"     # recorded by tools/make_voice.py
+ORES = VOICE / "ore"                # what a scan found, "or" between two
 LOUDEST = 0.5                       # what 100% in the settings stands for
 
 
@@ -185,7 +186,8 @@ class Sounder:
 
     def __init__(self, folder: Path):
         self._folder = folder
-        self._voice = self._clip = None
+        self._voice = self._clip = self._ore = None
+        self._words: list[Path] = []        # still to be said
         self._quiet = (sys.platform != "win32"
                        or os.environ.get("QT_QPA_PLATFORM") == "offscreen")
 
@@ -226,6 +228,37 @@ class Sounder:
             from PySide6.QtTextToSpeech import QTextToSpeech
             self._voice = QTextToSpeech()
 
+    def name(self, names: list[str], volume: float,
+             windows: bool = False) -> None:
+        """Say what a scan found: "Lindinium", or "Debris or Savrilium"."""
+        volume *= LOUDEST
+        if self._quiet or volume <= 0 or not names:
+            return
+        clips = [ORES / f"{word.lower()}.wav"
+                 for word in " | or | ".join(names).split(" | ")]
+        if windows or not all(clip.exists() for clip in clips):
+            self._say(" or ".join(names), volume)
+            return
+        try:
+            from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
+            if self._ore is None:
+                self._ore = QSoundEffect()
+                self._ore.playingChanged.connect(self._next_word)
+            self._words = []
+            self._ore.stop()
+            self._ore.setAudioDevice(QMediaDevices.defaultAudioOutput())
+            self._ore.setVolume(min(1.0, volume * 2))
+            self._words = clips
+            self._next_word()
+        except Exception:
+            self._words = []
+
+    def _next_word(self) -> None:
+        if self._words and not self._ore.isPlaying():
+            from PySide6.QtCore import QUrl
+            self._ore.setSource(QUrl.fromLocalFile(str(self._words.pop(0))))
+            self._ore.play()
+
     def _speak(self, key: str, volume: float) -> bool:
         """Play the app's own voice; False when that is not possible."""
         path = VOICE / f"{key}.wav"
@@ -256,5 +289,7 @@ class Sounder:
         if not self._quiet:
             import winsound
             winsound.PlaySound(None, 0)
-        if self._clip is not None:
-            self._clip.stop()
+        self._words = []
+        for clip in (self._clip, self._ore):
+            if clip is not None:
+                clip.stop()

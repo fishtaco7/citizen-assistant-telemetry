@@ -5,7 +5,7 @@ Rectangle {
     id: bar
     property bool setupOpen: false
     signal setupTapped()
-    readonly property var tabs: [["flight", "FLIGHT"], ["foot", "ON FOOT"], ["mfd", "MFD"], ["mining", "MINING"], ["finder", "ORE FINDER"], ["hauling", "HAULING"], ["blueprints", "BLUEPRINTS"], ["notes", "NOTES"], ["keys", "KEYBINDS"]]
+    readonly property var tabs: [["flight", "FLIGHT"], ["foot", "FPS"], ["mfd", "MFD"], ["mining", "MINING"], ["finder", "ORE FINDER"], ["hauling", "HAULING"], ["blueprints", "BLUEPRINTS"], ["notes", "NOTES"], ["keys", "KEYBINDS"], ["servers", "SERVERS"]]
     radius: 6
     gradient: Gradient { GradientStop { position: 0; color: "#22333e" } GradientStop { position: 0.55; color: "#141d27" } GradientStop { position: 1; color: "#0c1219" } }
     border { width: 1; color: Qt.alpha("#4fd1e0", 0.35) }
@@ -29,6 +29,7 @@ Rectangle {
         Line {}
         BarButton { text: "AUTO TAB"; size: 16; on: Bridge.settings.auto_switch; onTapped: Bridge.save("auto_switch", !on) }
         BarButton { objectName: "settingsButton"; text: "SETTINGS"; size: 16; on: bar.setupOpen; onTapped: bar.setupTapped() }
-        BarButton { implicitWidth: 56; text: "✕"; hold: true; onTapped: Bridge.quit() }
+        // Closes the settings while they are open, and the app otherwise.
+        BarButton { objectName: "closeButton"; implicitWidth: 72; text: "✕"; hold: true; tapToo: bar.setupOpen; onTapped: bar.setupOpen ? bar.setupTapped() : Bridge.quit() }
     }
 }

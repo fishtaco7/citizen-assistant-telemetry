@@ -4,7 +4,9 @@ import "fmt.js" as F
 Panel {
     id: card
     readonly property var v: Bridge.vehicle
-    readonly property var faces: v.shields?.faces || []
+    // Navigation mode switches the shields off: nothing to show until they are back.
+    readonly property bool bare: F.word(v.master_mode?.mode, "VEHICLE_MASTER_MODE_") === "NAVIGATION" && ((v.shields?.level ?? 0) < 0.005 || v.power?.shield_generators === false)
+    readonly property var faces: bare ? [] : v.shields?.faces || []
     readonly property string doors: F.word(v.doors?.open_state, "DOOR_OPEN_STATE_")
     readonly property var jump: v.quantum_travel || ({})
     readonly property string jumping: F.word(jump.state, "QUANTUM_TRAVEL_STATE_")
@@ -32,7 +34,7 @@ Panel {
                 onLoaded: { item.name = Qt.binding(() => ship.name); item.health = Qt.binding(() => ship.health); item.thrust = Qt.binding(() => ship.thrust); item.motion = Qt.binding(() => ship.motion) }
             }
             MouseArea {
-                anchors.fill: parent
+                anchors.fill: parent; enabled: !card.bare
                 onPressed: function(touch) { ship.pressed = ship.zoneAt(touch.x, touch.y) }
                 onReleased: ship.pressed = ""
                 onCanceled: ship.pressed = ""
@@ -57,18 +59,18 @@ Panel {
         }
     }
     TouchButton { anchors { right: parent.right; top: parent.top } width: 104; height: 48; visible: card.faces.length > 1; text: "EVEN"; sub: "SHIELDS"; size: 15; onTapped: Bridge.raiseShield("even") }
-    Column {
+    Row {
         id: rows
-        anchors.bottom: parent.bottom; width: parent.width; spacing: 8
+        anchors.bottom: parent.bottom; width: parent.width; spacing: 24
         Repeater {
-            model: [["HULL", "health"], ["SHIELDS", "shields"]]
+            model: card.bare ? [["HULL", "health"]] : [["HULL", "health"], ["SHIELDS", "shields"]]
             Item {
                 required property var modelData
                 readonly property var amount: modelData[1] === "health" ? card.v.health : card.v.shields?.level
-                width: rows.width; height: 24
-                Label { text: modelData[0]; size: 17; color: "#8294a6"; anchors.verticalCenter: parent.verticalCenter }
-                Bar { x: 96; width: parent.width - 170; height: 14; segments: 16; anchors.verticalCenter: parent.verticalCenter; value: parent.amount ?? 0; fill: F.level(parent.amount ?? 0) }
-                Label { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: F.pct(parent.amount); size: 20; font.weight: Font.DemiBold }
+                objectName: "ship-" + modelData[1]; width: card.bare ? rows.width : (rows.width - 24) / 2; height: 56
+                Label { text: modelData[0]; size: 17; color: "#8294a6"; anchors.baseline: share.baseline }
+                Label { id: share; anchors.right: parent.right; text: F.pct(parent.amount); size: 32; font.weight: Font.Bold }
+                Bar { anchors.bottom: parent.bottom; width: parent.width; height: 8; value: parent.amount ?? 0; fill: F.level(parent.amount ?? 0) }
             }
         }
     }

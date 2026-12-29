@@ -16,9 +16,9 @@ Panel {
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; radius: 8
         color: Qt.alpha(tone, 0.10); border { width: 1; color: Qt.alpha(tone, 0.6) }
         Column { anchors.centerIn: parent; width: parent.width - 16; spacing: 1
-            Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: parent.parent.name; size: 19; font { weight: Font.DemiBold; letterSpacing: 2 } color: "#a8b8c8" }
-            Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: parent.parent.value; size: 26; font.weight: Font.Bold; color: parent.parent.tone }
-            Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: parent.parent.state_; size: 15; color: "#8294a6" } }
+            Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: parent.parent.name; size: 24; font { weight: Font.DemiBold; letterSpacing: 2 } color: "#a8b8c8" }
+            Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: parent.parent.value; size: 38; font.weight: Font.Bold; color: parent.parent.tone }
+            Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: parent.parent.state_; size: 18; color: "#8294a6" } }
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 10

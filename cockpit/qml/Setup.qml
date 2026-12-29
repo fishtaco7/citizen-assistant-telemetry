@@ -21,7 +21,7 @@ Rectangle {
         Column { x: 20; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 180; spacing: 4
             Label { text: choice.title; size: 23; font.weight: Font.DemiBold }
             Label { width: parent.width; text: choice.text; size: 18; color: "#8294a6"; wrapMode: Text.WordWrap; maximumLineCount: 3 } }
-        Switch { anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter } width: 116; height: 64; on: !!setup.s[choice.key]; onTapped: Bridge.save(choice.key, !on) }
+        Switch { objectName: "choice-" + choice.key; anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter } width: 116; height: 64; on: !!setup.s[choice.key]; onTapped: Bridge.save(choice.key, !on) }
     }
     RowLayout {
         anchors { fill: parent; margins: 14 } spacing: 14
@@ -73,23 +73,20 @@ Rectangle {
                     } } }
             ColumnLayout { Layout.preferredWidth: 440; Layout.maximumWidth: 440; spacing: 14
                 Label { text: "VOLUME"; size: 18; color: "#8294a6"; font.letterSpacing: 2 }
-                RowLayout { spacing: 10
-                    TouchButton { objectName: "quieter"; Layout.preferredWidth: 96; Layout.preferredHeight: 76; text: "−"; size: 34; onTapped: Bridge.save("alert_volume", Math.max(0, Math.round(setup.s.alert_volume * 10 - 1) / 10)) }
-                    ColumnLayout { spacing: 8
-                        Label { Layout.alignment: Qt.AlignHCenter; text: setup.s.alert_volume > 0 ? Math.round(setup.s.alert_volume * 100) + "%" : "SILENT"; size: 28; font.weight: Font.Bold }
-                        Bar { Layout.fillWidth: true; value: setup.s.alert_volume } }
-                    TouchButton { objectName: "louder"; Layout.preferredWidth: 96; Layout.preferredHeight: 76; text: "+"; size: 34; onTapped: Bridge.save("alert_volume", Math.min(1, Math.round(setup.s.alert_volume * 10 + 1) / 10)) } }
+                QualitySlider { objectName: "volume"; Layout.fillWidth: true; most: 100; by: 5; value: Math.round(setup.s.alert_volume * 100); shown: value ? value + "%" : "OFF"
+                    onMoved: function(to) { to = Math.max(0, Math.min(100, to)); if (to !== value) Bridge.save("alert_volume", to / 100) } }
                 Choice { title: "Spoken words"; key: "alert_voice"; text: "Says the warning over the tone." }
-                RowLayout { visible: setup.s.alert_voice; spacing: 10
+                RowLayout { visible: setup.s.alert_voice || setup.s.ore_voice; spacing: 10
                     Repeater { model: [["COCKPIT RADIO", false], ["WINDOWS", true]]
                         TouchButton { required property var modelData; objectName: modelData[1] ? "voice-windows" : "voice-own"; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 60; size: 18; text: modelData[0]
                             on: setup.s.alert_windows === modelData[1]; onTapped: Bridge.save("alert_windows", modelData[1]) } } }
+                Choice { title: "Say the ore when I scan"; key: "ore_voice"; text: "Names each rock once, like \"Lindinium\". Only in a mining ship." }
                 Words { size: 17; color: "#8294a6"; text: "The most urgent warning shows first. Touch it to silence it until it has passed." }
                 Item { Layout.fillHeight: true } } } }
     Component { id: display
         RowLayout { spacing: 24
             ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 12
-                Choice { title: "Switch tabs by itself"; key: "auto_switch"; text: "On Foot when you get up, Flight when you sit down, Mining in mining mode." }
+                Choice { title: "Switch tabs by itself"; key: "auto_switch"; text: "FPS when you get up, Flight when you sit down, Mining in mining mode, Servers at the main menu." }
                 Choice { title: "Service panel when landed"; key: "service_card"; text: "Hull, countermeasures and fuel take the place of the speed on the Flight tab." }
                 Choice { title: "Moving ship"; key: "ship_motion"; text: "The ship sways and its engines flicker. Off uses less of your processor." }
                 Choice { title: "24-hour clock"; key: "clock_24h"; text: "The time in the bottom corner." }
@@ -113,8 +110,8 @@ Rectangle {
                         Label { anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter } text: parent.modelData.key || "NOT SET"; size: 20; font.weight: Font.DemiBold; color: parent.modelData.key ? "#4fd1e0" : "#ffb020" } } } } } }
     Component { id: reading
         ColumnLayout { spacing: 16
-            Choice { Layout.maximumWidth: 1300; title: "Read the game screen"; key: "auto_read"; text: "The game does not report pips, rocks or mined ore. Pips are found by themselves while a ship display shows Power Management. The rest is read from the boxes you set below." }
-            Choice { Layout.maximumWidth: 1300; title: "Read the game's log"; key: "game_log"; text: "Your weapons, armour, injuries, contracts and refinery orders come from the log file the game writes on this PC. It is only read." }
+            Choice { Layout.maximumWidth: 1300; title: "Read the game screen"; key: "auto_read"; text: "The game does not report pips, rocks or mined ore. Pips are found by themselves while a ship display shows Power Management. The name of a server is read at the main menu as you join it, never while you play. The rest is read from the boxes you set below." }
+            Choice { Layout.maximumWidth: 1300; title: "Read the game's log"; key: "game_log"; text: "Your weapons, armour, injuries, contracts, servers and refinery orders come from the log file the game writes on this PC. It is only read." }
             RowLayout { Layout.maximumWidth: 1300; Layout.preferredHeight: 110; Layout.maximumHeight: 110; spacing: 12
                 Repeater { model: [["SCAN SIGNATURE", "scan"], ["ORE ON BOARD", "cargo"], ["ROCK MASS", "rock"], ["POWER PIPS", "pips"], ["POWER OUTPUT", "output"]]
                     TouchButton { required property var modelData; Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; size: 22; text: modelData[0]; on: !!setup.s.areas[modelData[1]]; sub: on ? "AREA SET" : /^POWER/.test(modelData[0]) ? "AUTOMATIC" : "SET AREA"; onTapped: Bridge.pickRegion(modelData[1]) } } }

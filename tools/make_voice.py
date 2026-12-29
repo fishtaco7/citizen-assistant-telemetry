@@ -3,9 +3,12 @@
     pip install piper-tts==1.9.2
     python tools/make_voice.py en_US-ljspeech-high.onnx
 
+Only what is missing is recorded; delete a file to record it anew.
+
 The voice is "ljspeech (high)" from huggingface.co/rhasspy/piper-voices, made
 from public domain recordings. It gets a light cockpit radio sound here.
 """
+import json
 import sys
 import wave
 from pathlib import Path
@@ -15,8 +18,12 @@ from piper import PiperVoice, SynthesisConfig
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from cockpit.alerts import ALERTS  # noqa: E402
+from cockpit.alerts import ALERTS, ORES, VOICE  # noqa: E402
 
+# Names the voice gets wrong, in sounds instead of letters.
+SOUNDS = {"Ouratite": "[[ˈaʊɹətˌaɪt]]", "Riccite": "[[ɹˈɪkaɪt]]",
+          "Bexalite": "[[bˈɛksəlˌaɪt]]", "Aslarite": "[[ˈæzləɹˌaɪt]]",
+          "Hephaestanite": "[[hɪfˈɛstənˌaɪt]]"}
 PACE = 0.92                         # below 1 is quicker
 
 
@@ -46,17 +53,25 @@ def record(voice, text: str) -> np.ndarray:
 
 def main() -> None:
     voice = PiperVoice.load(sys.argv[1])
-    folder = ROOT / "cockpit" / "voice"
-    folder.mkdir(exist_ok=True)
-    for key, _banner, spoken, *_rest in ALERTS:
-        x = record(voice, spoken + ("!" if key in ("missile", "pullup")
-                                    else "."))
-        with wave.open(str(folder / f"{key}.wav"), "wb") as file:
+    lines = {VOICE / f"{key}.wav": spoken
+             + ("!" if key in ("missile", "pullup") else ".")
+             for key, _banner, spoken, *_rest in ALERTS}
+    ores = json.loads((ROOT / "cockpit" / "data" / "signatures.json")
+                      .read_text(encoding="utf-8"))["ship_ores"]
+    for name in (*(ore["name"] for ore in ores), "Debris", "ROC deposit",
+                 "FPS deposit", "or"):
+        lines[ORES / f"{name.lower()}.wav"] = SOUNDS.get(name, name) + "."
+    ORES.mkdir(parents=True, exist_ok=True)
+    for path, text in lines.items():
+        if path.exists():
+            continue
+        x = record(voice, text)
+        with wave.open(str(path), "wb") as file:
             file.setnchannels(1)
             file.setsampwidth(2)
             file.setframerate(voice.config.sample_rate)
             file.writeframes((x * 32000).astype("<i2").tobytes())
-        print(f"{key:10} {len(x) / voice.config.sample_rate:.2f} s  {spoken}")
+        print(f"{path.stem:14} {len(x) / voice.config.sample_rate:.2f} s")
 
 
 if __name__ == "__main__":

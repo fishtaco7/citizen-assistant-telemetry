@@ -13,7 +13,7 @@ Item {
     Repeater { model: 5         // a glow around the edge of the whole screen
         Rectangle { required property int index; anchors { fill: parent; margins: index * 7 } color: "transparent"; border { width: 7; color: Qt.alpha(banner.tone, banner.beat * (0.75 - index * 0.15)) } } }
     Rectangle {
-        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: Bridge.tab === "foot" ? 470 : 90 }   // On Foot: below the gauges it is about
+        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: Bridge.tab === "foot" ? 470 : 90 }   // FPS: below the numbers it is about
         width: 1180; height: 132; radius: 16; color: "#140709"
         border { width: 3; color: banner.tone }
         Repeater { model: 6     // arrows closing in from both sides
